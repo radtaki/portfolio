@@ -27,7 +27,7 @@ Only needed to change a sign, a room or the street. It takes Python 3.13 with
     export B3D=/path/to/a/work/folder
 
 1. `download.py` fetches the scanned props, materials and skies into `ph/`, `tex/` and `hdr/`.
-   Copy `tools/blender/art` to `$B3D/art`, then `node art.cjs $B3D/art` draws the posters and boards.
+   Copy `tools/blender/art` to `$B3D/art`, then `node art.cjs $B3D/art` draws the posters and boards and `node rickshaw_art.cjs $B3D` paints the rickshaw. After a change to the rickshaw alone, run `export_rickshaw.py` and `textures.py rickshaw`.
 2. `props.py <names>` shrinks the props. `folk.py` makes the people.
 3. `export_rickshaw.py`, `seg.py 0` to `seg.py 9` (the street) and `rooms.py <name>` build each piece
    and calculate its light. Add `--look` to `seg.py` or `rooms.py` for a quick picture first.

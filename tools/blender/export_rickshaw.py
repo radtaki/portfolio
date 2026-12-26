@@ -129,11 +129,12 @@ def owner(o):
     return o
 bpy.context.view_layer.update()
 for o in [o for o in bpy.data.objects if o.type == "MESH" and owner(o).name in ("rickshaw", "wheel_L", "wheel_R", "wheel_F", "steer", "crank", "pedal_L", "pedal_R", "tassels", "lamp")]:
-    k = owner(o); mw = k.matrix_world.inverted() @ o.matrix_world; apply(o); o.data.transform(mw); o.parent = None; o.matrix_world = Matrix(); parts.setdefault(k.name, []).append(o)
+    k = owner(o); mw = k.matrix_world.inverted() @ o.matrix_world; parts.setdefault(k.name, []).append((o, mw))
+from export import join, pack, write
+for L in parts.values():
+    for o, mw in L: o.parent = None; o.matrix_world = mw
 joined = []
-for k, L in parts.items():
-    with bpy.context.temp_override(active_object=L[0], selected_editable_objects=L, selected_objects=L): bpy.ops.object.join()
-    o = L[0]; o.name = "m_" + k; o.parent = bpy.data.objects[k]; o.matrix_parent_inverse = Matrix(); joined.append(o)
+for k, L in parts.items(): o = join([o for o, _ in L], "m_" + k); o.parent = bpy.data.objects[k]; o.matrix_parent_inverse = Matrix(); joined.append(o)
 say("joined", sum(len(o.data.loop_triangles) or len(o.data.polygons) for o in joined))
 # baked contact shadow map on a second UV set
 bpy.ops.object.select_all(action="DESELECT")
@@ -151,8 +152,6 @@ bpy.ops.object.bake(type="AO", uv_layer="AO"); ao.filepath_raw = W + "/out/rick_
 bpy.data.objects.remove(fl)
 for m in {s.material for o in joined for s in o.material_slots}: m.node_tree.nodes.remove(m.node_tree.nodes["BAKE"])
 for o in joined: o.data.uv_layers.active = o.data.uv_layers[0]; o.data.uv_layers[0].active_render = True
-import export
-from export import pack, write
 Image.open(W + "/out/rick_ao.png").convert("L").save(W + "/out/rick_ao.webp", quality=88)
 nodes = []; parts = {}
 for o in joined:

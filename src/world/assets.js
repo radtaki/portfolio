@@ -174,6 +174,7 @@ function material(name, d, tl, opt) {
       if (d.cut || name.startsWith("folk") || name.startsWith("puller")) m.alphaTest = 0.4;
     }));
   if (d.nor && tl.tex[d.nor]) wait.push(picture(`tex/${tl.tex[d.nor]}`, { repeat: true, max: 512 }).then((t) => ((m.normalMap = t), m.normalScale.set(1, -1))));
+  if (tl.rm?.[d.rough]) wait.push(picture(`tex/${tl.rm[d.rough]}`, { repeat: true }).then((t) => ((m.roughnessMap = m.metalnessMap = t), (m.roughness = m.metalness = 1))));
   if (/^(field|cloth|art_cloth|velvet|leaf|awn)|gamcha|ribbon/.test(name)) m.side = THREE.DoubleSide;
   return Promise.all(wait).then(() => m);
 }
@@ -242,7 +243,7 @@ export async function loadRickshaw(sh, env, glow) {
     m.emissive.setScalar(0);
     m.emissiveMap = null;
     m.roughness = Math.max(0.55, m.roughness);
-    if (m.transparent) (m.transparent = false), (m.alphaTest = 0.35);
+    if (m.transparent) (m.transparent = false), (m.depthWrite = true), (m.alphaTest = 0.35);
     live(m);
   });
   root.add(glb.scene);
