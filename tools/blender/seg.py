@@ -1,7 +1,7 @@
 """python seg.py <number> [--look]  -> out/seg<number>.json + light pictures"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from land import *; from export import *
-import lib
+import lib, stalls, market
 i = int(sys.argv[1]); a, b = SEGS[i]; sc = reset(); END_B = 296; R_ = 24
 def own(s, f):
     """build something at s. What belongs to the next piece still casts its shadow and light here, but isn't saved here"""
@@ -30,6 +30,8 @@ for s in range(-17, 300, 17):
     side = -1 if (s // 17) % 2 else 1
     if not any(abs(S[n] - s) < WID[n] / 2 and SIDE[n] == side for n in SIDE): own(s + .8, lambda: streetlamp(s + .8, side))
 for s in [*range(-10, 181, 9), *range(184, 214, 5), *range(217, 296, 9)]: own(s, lambda: fairy(s, random.Random(s), z=5.9 + (s * 7 % 10) * .05))
+for k, (s, q, kind) in enumerate(market.plan()): own(s, lambda: stalls.stall(s, q, kind, k))
+own((a + b) / 2, lambda: litter(a, min(b, 300)))
 def banner(k):
     s = 185 + k * 6; grid("banner", lambda u, v: tuple(at(s + .25 * sin(pi * u) * (1 - v), -2.6 + 5.2 * u, 4.35 + 1.62 * v - .22 * sin(pi * u) * (1 - .3 * v) + .02 * sin(u * 30))), 30, 8, mat(f"art_cloth{k}", rough=.85, art=A(f"cloth{k}"), emit="art", power=.3))
     for q in (-1, 1): tube("w", [at(s, q * 2.6, 5.95), at(s, q * PW, 6.6)], .01, K("wire"), 4)
@@ -65,16 +67,21 @@ def setl(amb, pw):
     for b_, v in glow: b_.inputs["Emission Strength"].default_value = v * pw
 if "--look" in sys.argv:
     setl(1, 1); q = float(sys.argv[3]) if len(sys.argv) > 3 else (a + b) / 2; n = here[0] if here else None; ex = 0 if i in (0, 1, 2, 9) else 1.6
+    if os.environ.get("CAM"): c = [float(q) for q in os.environ["CAM"].split(",")]; shot(W + f"/k{i}a.jpg", at(*c[:3]), at(*c[3:6]), 62, 1100, 620, 14, ex); say("look"); os._exit(0)
     shot(W + f"/k{i}a.jpg", at(S[n] - 9 if n else a + 3, -SIDE[n] * 1.6 if n else 0, 2.0), at(S[n], SIDE[n] * 4.5, 3.4) if n else at(b, 0, 3), 62, 760, 480, 10, ex); say("look"); os._exit(0)
+PEOPLE = []
+for n, e in FOLK:  # where the landmarks want somebody standing: [x, z, height, turn, who]
+    M_ = e.matrix_world; P_ = M_.translation
+    if a <= P_.y < b: f_ = M_.to_3x3() @ V((0, -1, 0)); PEOPLE.append([round(P_.x, 3), round(-P_.y, 3), round(P_.z, 3), round(atan2(f_.x, -f_.y), 3), n])
 objs = [o for o in bpy.data.objects if o.type == "MESH" and not o.name.startswith(("PROP_", "SRC_")) and not o.get("out")]
 L1, L2 = [o for o in objs if big(o)], [o for o in objs if not big(o)]; L3 = [o for o in bpy.data.objects if o.type == "MESH" and o.get("out")]; B_ = join(L1, "big"); Sm = join(L2, "small"); join(L3, "standin")
 for o in list(bpy.data.objects):
     if o.type == "EMPTY" and not any(c.type in ("LIGHT", "MESH") or c.children for c in o.children) : bpy.data.objects.remove(o)
 say("joined", len(B_.data.polygons), len(Sm.data.polygons))
 if "--count" in sys.argv: os._exit(0)
-SZ = 1536; r = bake((B_, Sm), SZ, [("a", lambda: setl(1, 0)), ("p", lambda: setl(0, 1))], 12)
+SZ = 2048; r = bake((B_, Sm), SZ, [("a", lambda: setl(1, 0)), ("p", lambda: setl(0, 1))], 10)
 ks = [float(np.percentile(np.concatenate([r[n][0].reshape(-1, 3)[::37], r[n][1][::7]]), 99.6)) for n in "ap"]
-for n, k in zip("ap", ks): save_light(W + f"/out/seg{i}_{n}.webp", r[n][0], k, 84)
+for n, k in zip("ap", ks): save_light(W + f"/out/seg{i}_{n}.webp", r[n][0], k, 86); Image.fromarray(enc(r[n][0], k)).resize((1024, 1024), Image.LANCZOS).save(W + f"/out/seg{i}_{n}_s.webp", quality=84, method=6)
 # what the moving rickshaw feels every 4 m
 ss = [s for s in range(math.ceil(a / 4) * 4, b if i < 9 else 312, 4)]; pr = []; dg = bpy.context.evaluated_depsgraph_get()
 for s in ss:
@@ -86,7 +93,7 @@ env = {}
 for n, (x, y) in dict(a=(1, 0), p=(0, 1)).items():
     setl(x, y); im = np.minimum(sphere(at((a + min(b, 300)) / 2, 0, 1.6), 256, 40), 400).astype(np.float64); m = np.maximum(im.max(2), 1e-6); ex_ = np.ceil(np.log2(m)); q = np.clip(im / np.exp2(ex_)[..., None] * 255, 0, 255); env[n] = np.concatenate([q, np.clip(ex_ + 128, 0, 255)[..., None]], 2).astype(np.uint8)
 parts = dict(big=pack(B_, True), small=pack(Sm, False, [r["a"][1], r["p"][1]], ks)); hd = dict(n=0, i=0, o=[0, 0, 0], q=1, g=[], a=[["a", "uint8", 4], ["p", "uint8", 4]], it="uint8"); parts["env"] = (hd, [env["a"].tobytes(), env["p"].tobytes()])
-write(W + f"/out/seg{i}.json", parts, dict(k=ks, probes=pr, sun=[round(D.x, 4), round(D.z, 4), round(-D.y, 4)], sunc=[c * su for c in srgb(col)[:3]], span=[a, b]))
+write(W + f"/out/seg{i}.json", parts, dict(k=ks, probes=pr, sun=[round(D.x, 4), round(D.z, 4), round(-D.y, 4)], sunc=[c * su for c in srgb(col)[:3]], span=[a, b], folk=PEOPLE))
 if "--sky" in sys.argv:
     for o in bpy.data.objects: o.hide_render = True
     setl(1, 0); im = sphere((0, 0, 1), 2048, 4)[:660]; k = float(np.percentile(im, 99.7)); Image.fromarray(enc(im, k)).save(W + f"/out/sky{i}.webp", quality=82, method=6); json.dump(k, open(W + f"/out/sky{i}.k", "w"))

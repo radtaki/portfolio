@@ -1,12 +1,10 @@
 """The buildings you can walk into, one per stop."""
 from street import *
 SIDE = dict(home=1, cinema=-1, studio=1, iba=-1, tribhuj=1, events=-1, ads=1, bazaar=-1, tea=1); WID = dict(home=8, cinema=13, studio=8.5, iba=15, tribhuj=9.5, events=13, ads=10, bazaar=11, tea=7)
+FOLK = []
 def folk(n, p, x, y, z=0, rot=0):
-    d = bpy.data.objects.get("SRC_" + n)
-    if not d:
-        with bpy.data.libraries.load(W + "/out/folk.blend") as (a, b): b.objects = [n]
-        d = b.objects[0]; d.name = "SRC_" + n; d.use_fake_user = True
-    o = bpy.data.objects.new("folk", d.data); link(o, p, smooth=False); o.location = (x, y, z); o.rotation_euler = (0, 0, radians(rot)); return o
+    """people are alive now (src/world/life.js): only their places are kept"""
+    e = empty("folkspot", (x, y, z), p); e.rotation_euler = (0, 0, radians(rot)); FOLK.append((n, e)); return e
 def door(p, w=1.7, h=2.5, x=0, glow="#ffbd73", power=120, leaf="woodp", tr="wood"):
     """open double door with a lit passage behind. You go in through here"""
     m = K(tr)
@@ -19,7 +17,7 @@ def door(p, w=1.7, h=2.5, x=0, glow="#ffbd73", power=120, leaf="woodp", tr="wood
     box("back", (w + 1.6, .05, h + .3), (x, 3.2, h / 2 + .2), K("slab"), 0, parent=p); box("fl", (w + 1.6, 3.2, .06), (x, 1.7, .14), K("floor"), 0, parent=p); box("ceil", (w + 1.6, 3, .06), (x, 1.75, h + .36), K("slab"), 0, parent=p)
     for s in (-1, 1): box("sw", (.06, 3, h + .3), (x + s * (w / 2 + .75), 1.75, h / 2 + .2), K("slab"), 0, parent=p)
     lathe("bulbd", [(0, .1), (.02, .08), (.05, .02), (.045, -.03), (0, -.055)], K("warm"), 14, (x, 1.5, h - .1), parent=p); lamp(p, (x, 1.5, h - .2), power, glow, .12); lamp(p, (x, -.35, h + .05), 30, glow, .3)
-def tree(p, x, y, h, seed, z=0):
+def tree(p, x, y, h, seed, z=0, dense=1.4):
     """trunk, branches and a few hundred folded leaves"""
     r = random.Random(seed); bark = mat("bark", tex="brown_planks_09", tint="#8a7560", scale=1); lv = [mat("leafA", "#3f7a26", .55), mat("leafB", "#5c9a34", .55), mat("leafC", "#2c5c22", .6)]; vs, fs, mi = [], [], []; o0 = V((x, y, z)) if p else V((x, y, z))
     def br(a, d, L, rad, k):
@@ -28,8 +26,8 @@ def tree(p, x, y, h, seed, z=0):
         tube("trunk", P, lambda t: rad * (1 - .45 * t), bark, 9 if k == 0 else 6, parent=p, caps=False)
         if k == 3: 
             for q in P[1:]:
-                for _ in range(9):
-                    c = q + V((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, .7))) * h * .05; s = h * r.uniform(.016, .03); u = V((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.7, .3))).normalized(); w = u.cross(V((r.uniform(-1, 1), r.uniform(-1, 1), 1.5))).normalized(); n = len(vs)
+                for _ in range(round(9 * dense)):
+                    c = q + V((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, .7))) * h * .05; s = h * r.uniform(.016, .03) / dense ** .62; u = V((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.7, .3))).normalized(); w = u.cross(V((r.uniform(-1, 1), r.uniform(-1, 1), 1.5))).normalized(); n = len(vs)
                     vs.extend([c - u * s * 1.7, c - w * s * .8 + V((0, 0, s * .25)), c + u * s * 1.7, c + w * s * .8 + V((0, 0, s * .25))]); fs.extend([(n, n + 1, n + 2), (n, n + 2, n + 3)]); mi.extend([r.randrange(3)] * 2)
             return
         for i in range(3 if k else 5):
@@ -99,7 +97,7 @@ def iba(p, w, rnd):
     for x in (-3.4, -1.9, 1.9, 3.4): lathe("col", [(.32, 0), (.32, .12), (.24, .2), (.21, 3.3), (.3, 3.42), (.32, 3.6), (0, 3.6)], K("white"), 24, (x, -1.7, .17), parent=e)
     box("lm", (8.2, 2.5, .4), (0, -.95, 3.95), c, .05, 3, parent=e); box("step", (8.6, 2.4, .17), (0, -1.0, .1), K("conc"), .03, 2, parent=e); lamp(e, (0, -1.0, 3.6), 180, "#ffe2b0", .5)
     plate("disc", 2.3, 2.3, mat("art_disc8", rough=.4, art=A("disc8"), emit="art", power=.6), (0, -2.3, 5.35), t=.08, parent=e); box("db", (2.45, .1, 2.45), (0, -2.24, 5.35), K("gold"), .03, 2, parent=e); lamp(e, (0, -3.6, 4.5), 120, "#ffdca8", .3)
-    for x in (-5.6, 5.6): tree(e, x, -2.6, 7.5 if x < 0 else 6.5, 3 if x < 0 else 5)
+    for x in (-5.6, 5.6): tree(e, x, -2.6, 7.5 if x < 0 else 6.5, 3 if x < 0 else 5, dense=3.6)
     for s in (-1, 1):  # gate
         box("lm", (.8, .8, 3.3), (s * 3.2, .2, 1.65), b, .03, 2, parent=p); box("lm", (.98, .98, .16), (s * 3.2, .2, 3.36), c, .04, 2, parent=p); lathe("ball", [(0, .3), (.1, .28), (.15, .16), (.1, .04), (.05, 0)], K("warm"), 16, (s * 3.2, .2, 3.44), parent=p); lamp(p, (s * 3.2, -.2, 3.75), 70, "#ffd9a0", .15)
         L = w / 2 - 3.6; box("lm", (L, .26, 1.25), (s * (3.6 + L / 2), .2, .62), b, .02, 2, parent=p); box("coping", (L, .36, .08), (s * (3.6 + L / 2), .2, 1.28), c, .02, 2, parent=p)
@@ -156,5 +154,5 @@ def glass(p, x, y, z):
 def tea(p, w, rnd):
     e = teastall(p, .9); sign(e, "tea", 2.6, .73, 0, -.8, 3.05, .7, .08, spots=False); folk("folk4", p, 1.9, -.2, 0, -30); folk("folk3", p, -2.3, .1, 0, 35); prop("wooden_stool_01", (2.5, -.1, 0), 0, parent=p, height=.45); tree(p, -4.6, 2.8, 8, 9)
 def landmark(n):
-    p = place(n, S["studio" if n == "studio" else n], SIDE[n] * PW); globals()[n](p, WID[n], random.Random(hash_(n))); return p
+    p = place(n, S["studio" if n == "studio" else n], SIDE[n] * PW); globals()[n](p, WID[n], random.Random(hash_(n))); [box("side", (.2, 6, 3.6), (q * (WID[n] / 2 - .125), 3.3, 1.8), K("brick"), 0, parent=p) for q in (-1, 1)]; return p
 hash_ = lambda n: sum(ord(c) * (i + 3) for i, c in enumerate(n))

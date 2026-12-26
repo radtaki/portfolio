@@ -20,6 +20,9 @@ ul, ol { list-style: none; padding: 0; }
 .marks button:hover i::before, .marks button:focus-visible i::before { transform: scale(1.4); }
 .marks span { position: absolute; left: 24px; top: -17px; padding: 4px 11px 3px; background: var(--deep); font-weight: 700; font-size: 15px; white-space: nowrap; opacity: 0; transform: translateX(-6px); transition: opacity 0.2s, transform 0.2s; pointer-events: none; }
 .marks button:hover span, .marks button:focus-visible span, .marks .is-door span { opacity: 1; transform: none; }
+/* on a tin tag with a dashed line, like the route */
+.hint { position: fixed; left: 50%; top: 24px; padding: 8px 16px 7px; background: var(--deep); color: var(--cream); font-weight: 700; font-size: 15px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: hint 4s ease-in-out infinite; }
+@keyframes hint { 0%, 100% { translate: -14px; } 50% { translate: 14px; } }
 .load span { font: 400 clamp(90px, 20vw, 260px)/1 Shrikhand, serif; color: #fff; }
 
 /* the card is a painted tin plate, like the one on the rickshaw */
@@ -92,7 +95,7 @@ ul, ol { list-style: none; padding: 0; }
   .route i { width: 13px; height: 13px; border-width: 2px; } .route li + li::before { top: 5px; border-top-width: 2px !important; }
   .route li button { padding: 12px 0; margin: -12px 0; } .route li button i { margin: 0; }
   .route__btn { font-size: 16px; padding: 7px 12px; }
-  .top { right: 12px; top: 12px; }
+  .top { right: 12px; top: 12px; } .hint { top: 62px; font-size: 14px; }
 }
 @media (max-height: 620px) and (min-width: 641px) { .card { bottom: 84px; padding: 16px 20px; } }
-@media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .card, .hint { animation: none; } }

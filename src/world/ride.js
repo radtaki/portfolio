@@ -3,8 +3,10 @@ import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { loadScene, loadRickshaw, picture, lights, small } from "./assets.js";
+import { loadScene, loadRickshaw, picture, lights, small, file } from "./assets.js";
+import { Life } from "./life.js";
+import { loadRoom } from "./room.js";
+import { TONE, lastPass } from "./look.js";
 
 /* metres along the road. These match tools/blender/street.py */
 const S = [4, 34, 64, 92, 104, 136, 166, 196, 230, 262, 296];
@@ -34,10 +36,6 @@ const DAY = [
 /* the doors: [which building side, metres along the wall, metres back from the pavement] */
 const DOOR = { home: [1, -1.7, 0, 1], cinema: [-1, 0, 0, 2], studio: [1, 2.2, 0, 4], iba: [-1, 0, 5.2, 5], tribhuj: [1, -2.4, 0, 6], events: [-1, 0, 0, 7], ads: [1, 2.6, 0, 8], bazaar: [-1, 0, 0, 9], tea: [1, 0, -0.6, 10] };
 const PLACE = { home: 34, cinema: 64, studio: 104, iba: 136, tribhuj: 166, events: 196, ads: 230, bazaar: 262, tea: 300 };
-const EXPOSE = { home: 1.9, cinema: 1.5, studio: 1.15, dark: 3.4, iba: 0.95, tribhuj: 1.0, events: 1.2, ads: 1.05, bazaar: 1.1, tea: 0.75 };
-
-/* the lamps sit on the lower edge of things, so they never cover the words */
-const DROP = { screen: 1.35, rank: 1.12, stats: 0.86, cash: 0.1, desk: 0.2, money: 0.05, cup: 0, meta: 0.6, e4: 0.75 };
 
 export function frame(s) {
   const dx = (7 / 46) * Math.cos(s / 46), l = Math.hypot(dx, 1);
@@ -48,6 +46,15 @@ function at(s, side, y, out = new THREE.Vector3()) {
   return out.set(f.x + f.rx * side, y, f.z + f.rz * side);
 }
 const V3 = THREE.Vector3, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), sm = (t) => t * t * (3 - 2 * t), lerp = (a, b, t) => a + (b - a) * t;
+/* the other traffic uses the side of the road the camera is not on */
+const lane = (s) => {
+  let i = 0;
+  while (i < LAST && s > (S[i] + S[i + 1]) / 2) i++;
+  const side = (k) => -Math.sign(CAM[clamp(k, 0, LAST)].c[1]), m = i < LAST ? (S[i] + S[i + 1]) / 2 : 1e9, m0 = i ? (S[i - 1] + S[i]) / 2 : -1e9;
+  if (m - s < 4) return lerp(side(i), side(i + 1), sm(0.5 - (m - s) / 8));
+  if (s - m0 < 4) return lerp(side(i - 1), side(i), sm(0.5 + (s - m0) / 8));
+  return side(i);
+};
 const ease5 = (t) => t * t * t * (t * (6 * t - 15) + 10);
 
 /* a spring that never overshoots: this is what makes every move start and stop softly */
@@ -66,11 +73,11 @@ class Spring {
 
 export class Ride {
   constructor(canvas, { still, onStop, onHover, onRoom, onFade }) {
-    Object.assign(this, { canvas, still, cb: { onStop, onHover, onRoom, onFade }, t: 0, u: 0, du: 0, last: -1, idle: 9, segs: [], rooms: {}, power: 1, room: null, trip: null, clean: [] });
-    const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
+    Object.assign(this, { canvas, still, cb: { onStop, onHover, onRoom, onFade }, t: 0, u: 0, v: 0, last: -1, idle: 9, segs: [], rooms: {}, power: 1, room: null, trip: null, clean: [] });
+    const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: "high-performance" }));
     this.maxPR = Math.min(devicePixelRatio || 1, small ? 1.6 : 2);
     r.setPixelRatio(this.maxPR);
-    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMapping = TONE;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
@@ -122,6 +129,18 @@ export class Ride {
     if (!small) (async () => {
       for (let i = 2; i < SPAN.length && !this.dead; i++) await this.segment(i).catch(() => 0);
     })();
+    this.wake().catch((e) => console.error(e));
+  }
+  /* the neighbourhood comes to life as soon as it has arrived */
+  async wake() {
+    const j = await (await file("street.json")).json();
+    if (this.dead) return;
+    const life = new Life(this.scene, { frame, lane, spots: j.spots, still: this.still });
+    life.hard = j.hard;
+    await life.load();
+    this.life = life;
+    this.pn = -1; // hand over the measured light again
+    await this.r.compileAsync?.(life.group, this.cam, this.scene);
   }
   segment(i) {
     if (this.segs[i]) return this.segs[i];
@@ -230,21 +249,22 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     this.lens();
     if (!small && !this.noFx) {
       if (!this.fx) {
-        this.fx = new EffectComposer(this.r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+        this.fx = new EffectComposer(this.r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true }));
         this.fx.addPass((this.rp = new RenderPass(this.scene, this.cam)));
         this.fx.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.28, 0.6, 1)));
-        this.fx.addPass(new OutputPass());
+        this.fx.addPass((this.last_ = lastPass()));
       }
       this.fx.setPixelRatio(this.r.getPixelRatio());
       this.fx.setSize(w, h);
+      this.last_.uniforms.px.value.set(1, 1).divide(this.r.getDrawingBufferSize(new THREE.Vector2()));
     }
   }
   lens() {
     const { cam, w, h, narrow } = this, inside = !!this.room;
     cam.aspect = w / h;
-    cam.fov = (inside ? 56 : 46) + narrow * (inside ? 18 : 20);
+    cam.fov = inside ? (this.fov = this.wide()) : 46 + narrow * 20;
     // keep the subject clear of the card: right of it on wide screens, above it on phones
-    cam.setViewOffset(w, h, -w * (inside ? 0.12 : 0.13) * (1 - narrow), h * (inside ? 0.17 : 0.14) * narrow, w, h);
+    cam.setViewOffset(w, h, -(inside ? (w > 640 ? Math.min(0.2 * w, 225) : 0) : w * 0.13 * (1 - narrow)), h * (inside ? 0.17 : 0.14) * narrow, w, h);
     cam.updateProjectionMatrix();
   }
 
@@ -286,22 +306,32 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     if (this.trip) this.travel(dt);
     this.lx += (this.mx - this.lx) * Math.min(1, dt * 3.5);
     this.ly += (this.my - this.ly) * Math.min(1, dt * 3.5);
-    this.yaw += (this.gyaw - this.yaw) * Math.min(1, dt * 7);
-    this.pitch += (this.gpitch - this.pitch) * Math.min(1, dt * 7);
     const room = this.room && this.rooms[this.room];
     if (room) this.inside(room, dt, time);
     else this.street(dt, time);
     const { cam } = this, sway = this.still ? 0 : 1;
     cam.position.copy(this.eye.p);
-    if (!this.still) cam.position.y += Math.sin(time * 1.3) * 0.004;
-    cam.lookAt(this.look.p);
-    cam.rotateY(-this.lx * (room ? 0.1 : 0.06) * sway + this.yaw);
-    cam.rotateX(-this.ly * (room ? 0.05 : 0.03) * sway + this.pitch);
+    if (!this.still) {
+      const k = room ? 0 : clamp(Math.abs(this.v) / 7);
+      cam.position.y += Math.sin(time * 1.3) * 0.004 + (Math.sin(time * 6.1) * 0.007 + Math.sin(time * 9.7 + 1) * 0.004) * k;
+      cam.position.x += Math.sin(time * 3.3 + 2) * 0.01 * k;
+    }
+    if (room) {
+      cam.rotation.set(this.pitch - this.ly * 0.03 * sway, -this.yaw - this.lx * 0.05 * sway, 0, "YXZ");
+      if (Math.abs(cam.fov - this.fov) > 0.01) (cam.fov = this.fov), cam.updateProjectionMatrix();
+    } else {
+      cam.lookAt(this.look.p);
+      cam.rotateY(-this.lx * 0.06 * sway);
+      cam.rotateX(-this.ly * 0.03 * sway);
+    }
     cam.updateMatrixWorld();
     this.cb.onFrame?.(this);
     const sc = room ? room.scene : this.scene;
+    this.r.toneMapping = room ? THREE.NoToneMapping : TONE;
+    if (room) (this.r.toneMappingExposure = 1), this.bloom && ((this.bloom.threshold = 0.93), (this.bloom.strength = 0.1));
     if (this.fx && !this.noFx) {
       this.rp.scene = sc;
+      Object.entries({ t: this.still ? 0 : time, film: room ? 0 : 1, sharp: room ? 0.22 : 0.34, dim: room ? 0.16 : 0.3, toneMappingExposure: this.r.toneMappingExposure }).forEach(([k, v]) => (this.last_.uniforms[k].value = v));
       this.fx.render();
     } else this.r.render(sc, cam);
   }
@@ -310,14 +340,20 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     this.idle += dt;
     const near = Math.round(this.t);
     if (!this.auto && this.idle > 0.35 && Math.abs(this.t - near) < 0.42) this.t += (near - this.t) * Math.min(1, dt * 2.6);
-    if (this.still) (this.u = this.t), (this.du = 0);
+    const v0 = this.v ?? 0;
+    if (this.still) (this.u = this.t), (this.v = 0);
     else {
-      // speed builds up and dies away: no jumps, whatever the wheel does
-      const w = 2.7, dir = Math.sign(this.t - this.u), way = this.t === this.u || this.ready(this.u + dir * 0.4);
-      const want = way ? clamp((this.t - this.u) * w * 0.62, -1.15, 1.15) : 0;
-      this.du += (want - this.du) * (1 - Math.exp(-dt * w * 1.7));
-      this.u = clamp(this.u + this.du * dt, 0, LAST);
+      // a loaded rickshaw: it takes a few pedal strokes to get going, and brakes in time for the stop
+      const D = this.s(this.t) - this.s(this.u), way = D === 0 || this.ready(this.u + Math.sign(D) * 0.4), far = Math.abs(D);
+      const top = 7.5 + 5 * clamp((far - 14) / 40), want = way ? Math.sign(D) * Math.min(top, Math.sqrt(2 * 2.7 * far) * 0.94, far * 1.9) : 0;
+      const push = 3.3 * (1 + 0.4 * Math.sin((this.ped ?? 0) * 2)), brake = 5.2;
+      const up = Math.abs(want) > Math.abs(this.v ?? 0) && want * (this.v ?? 0) >= 0;
+      this.v = (this.v ?? 0) + clamp((want - (this.v ?? 0)) * 9 * dt, -(up ? push : brake) * dt, (up ? push : brake) * dt);
+      const i = Math.min(LAST - 1, Math.floor(this.u));
+      this.u = clamp(this.u + (this.v * dt) / (S[i + 1] - S[i]), 0, LAST);
+      if (far < 0.004 && Math.abs(this.v) < 0.02) (this.u = this.t), (this.v = 0);
     }
+    const acc = clamp((this.v - v0) / Math.max(dt, 0.004), -6, 6);
     const u = this.u, s = this.s(u), ds = s - (this.ps ?? s), i = Math.round(u);
     this.ps = s;
     if (i !== this.last) {
@@ -325,25 +361,44 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       this.cb.onStop(i);
       this.ready(i);
       this.ready(i + 1);
-      for (const k in DOOR) if (Math.abs(DOOR[k][3] - i) < 0.6) this.want(k);
+      this.tidy();
+      for (const k in DOOR) if (Math.abs(DOOR[k][3] - i) < (k === "studio" ? 1.1 : 0.6)) this.want(k).catch((e) => (console.error(e), delete this.rooms[k]));
     }
     this.pose(dt, time, this.still);
     // rickshaw
     const f = frame(s), ahead = frame(s + 3), rk = this.rk, turn = ds / 0.355;
     this.body.position.set(f.x, 0, f.z);
     this.body.rotation.y = f.h;
-    rk.root.position.y = 0.052 + (this.still ? 0 : Math.sin(s * 5.1) * 0.0045 * clamp(Math.abs(ds) * 40));
-    rk.root.rotation.z = this.still ? 0 : Math.sin(s * 1.7) * 0.004 * clamp(Math.abs(ds) * 40);
+    // the body rides on its springs: it leans back when he pushes off, dips when he brakes, and feels the road
+    if (!this.still) {
+      const v = Math.abs(this.v), n = (x) => Math.sin(x * 1.93) * 0.5 + Math.sin(x * 4.71 + 1.3) * 0.3 + Math.sin(x * 11.3 + 0.4) * 0.2, k = clamp(v / 6), hole = Math.max(0, Math.sin(s * 0.41 + 2) - 0.985) * 1.4;
+      const B = (this.bd ??= { y: 0, p: 0, r: 0, vy: 0, vp: 0, vr: 0 }), h = Math.min(dt, 0.033);
+      const go = (x, w, to, c) => { B["v" + x] += (w * w * (to - B[x]) - 2 * c * w * B["v" + x]) * h; B[x] += B["v" + x] * h; };
+      this.ac = (this.ac ?? 0) + (acc - (this.ac ?? 0)) * Math.min(1, dt * 9);
+      go("y", 17, (n(s) * 0.007 - hole * 0.5) * k, 0.22);
+      go("p", 11, this.ac * 0.0042 + n(s + 40) * 0.0036 * k, 0.24);
+      go("r", 9, n(s * 0.8 + 90) * 0.008 * k + Math.sin(this.ped ?? 0) * 0.0085 * clamp(v / 2) * (this.drive ?? 0) - (ahead.h - f.h) * v * 0.022, 0.26);
+    }
+    const B = this.bd ?? { y: 0, p: 0, r: 0 };
+    rk.root.position.y = 0.052 + B.y;
+    rk.root.rotation.set(B.p, 0, B.r);
     for (const w of ["wheel_L", "wheel_R", "wheel_F"]) rk.n[w].rotation.x -= turn;
-    const steer = clamp((ahead.h - f.h) * 2.2, -0.4, 0.4);
+    const steer = clamp((ahead.h - f.h) * 2.2 + (this.still ? 0 : Math.sin((this.ped ?? 0) + 0.6) * 0.022 * clamp(Math.abs(this.v) / 2) * (1.25 - clamp(Math.abs(this.v) / 8))), -0.4, 0.4);
     rk.n.steer.rotation.y += (steer - rk.n.steer.rotation.y) * Math.min(1, dt * 4);
-    this.ped = (this.ped ?? 0) + Math.max(0, turn) * 0.42;
+    // he pedals while speeding up and cruising, and lets it roll when he wants to stop
+    const drive = !this.still && acc < -0.9 ? 0 : 1;
+    this.drive = (this.drive ?? 1) + (drive - (this.drive ?? 1)) * Math.min(1, dt * 5);
+    this.ped = (this.ped ?? 0) + Math.max(0, turn) * 0.42 * this.drive;
     rk.n.crank.rotation.x = -this.ped;
     rk.n.pedal_L.rotation.x = rk.n.pedal_R.rotation.x = this.ped;
     rk.mix.setTime((((this.ped / (Math.PI * 2)) % 1) + 1) % 1 * rk.turn);
-    this.sw = (this.sw ?? 0) + ((ds / Math.max(dt, 0.001)) * 0.02 - (this.sw ?? 0)) * Math.min(1, dt * 3);
-    rk.n.tassels.rotation.x = rk.n.lamp.rotation.x = this.still ? 0 : -this.sw + Math.sin(time * 2.1) * 0.03;
+    // the lamp and the tassels swing like the pendulums they are
+    this.sv = ((this.sv ?? 0) + (-31 * Math.sin(this.sw ?? 0) - (this.ac ?? 0) * 1.5 + (B.vy ?? 0) * 6) * Math.min(dt, 0.033)) * Math.exp(-dt * 1.5);
+    this.sw = clamp((this.sw ?? 0) + this.sv * Math.min(dt, 0.033), -0.6, 0.6);
+    rk.n.tassels.rotation.x = this.still ? 0 : this.sw * 0.8 + Math.sin(time * 2.1) * 0.03 + Math.sin(time * 7 + s) * 0.03 * clamp(Math.abs(this.v) / 5);
+    rk.n.lamp.rotation.x = this.still ? 0 : this.sw;
     this.light(u, s, dt, time);
+    this.life?.step(dt, s, this.v, this.cam, this.power, this.day);
   }
   light(u, s, dt, time) {
     // load-shedding: the power goes at stop 3 and comes back on the way to the studio
@@ -401,6 +456,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     this.sun.target.position.copy(this.body.position).add(this.q.set(frame(s).tx * 0.6, 0.8, frame(s).tz * 0.6));
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 12);
     this.shade.material.opacity = lerp(0.42, 0.74, day);
+    this.day = { color: this.sun.color, k: Math.max(...p.sunc) * (p.sunc[0] > 1 ? 1 : 0), dir: (this.sd ??= new V3()).fromArray(p.sund).setY(Math.max(p.sund[1], 0.34)).normalize() };
     // reflections
     const C = B.env[0] ? B : A, e = this.eu;
     e.a.value = A.env[0].texture; e.b.value = A.env[1].texture; e.c.value = C.env[0].texture; e.d.value = C.env[1].texture;
@@ -418,6 +474,8 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     if (n !== this.pn) {
       this.pn = n;
       this.pr = this.segs.flatMap((q) => (q?.ok ? q.ok.info.probes.map((x) => ({ ...x, seg: q.ok.i, sund: q.ok.info.sun, sunc: q.ok.info.sunc })) : []));
+      this.life?.light(this.pr);
+      if (this.life) for (const q of this.segs) if (q?.ok && !q.ok.told && q.ok.info.folk) (q.ok.told = true), this.life.settle(q.ok.i, q.ok.info.folk);
     }
     return this.pr;
   }
@@ -428,23 +486,19 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     return at(PLACE[k] - side * x, side * (4.7 + y + back), 1.55, out);
   }
   want(k) {
-    return (this.rooms[k] ??= loadScene(`room_${k}`, { pmrem: this.pm, lights: k === "studio" ? ["a", "d"] : ["a"] }).then((r) => {
-      r.scene = new THREE.Scene();
-      r.scene.add(r.group);
-      if (k === "tea") {
-        const t = this.skyT[9];
-        const d = this.dome.clone();
-        d.material = this.dome.material.clone();
-        Object.assign(d.material.uniforms, { a: { value: t }, b: { value: t }, ka: { value: this.k[9] * 0.85 }, kb: { value: 1 }, m: { value: 0 }, fog: { value: new THREE.Color("#f0c3a0") }, ta: { value: new V3(1, 1, 1) }, tb: { value: new V3(1, 1, 1) } });
-        r.scene.add(d);
-        r.scene.fog = new THREE.Fog("#f0c3a0", 9, 26);
-        this.sky(9).then((x) => (d.material.uniforms.a.value = d.material.uniforms.b.value = x));
-      }
-      this.r.compileAsync?.(r.scene, this.cam);
-      r.ready = true;
+    return (this.rooms[k] ??= loadRoom(k, this.r).then((r) => {
+      const tm = this.r.toneMapping;
+      this.r.toneMapping = THREE.NoToneMapping; // photographs are already developed
+      this.r.compile(r.scene, this.cam);
+      this.r.toneMapping = tm;
       this.rooms[k] = Object.assign(this.rooms[k], r);
       return r;
     }));
+  }
+  /* pictures this large are thrown away once you are well past them */
+  tidy() {
+    const i = Math.round(this.u);
+    for (const k in this.rooms) if (this.rooms[k].ready && k !== this.room && k !== this.trip?.k && Math.abs(DOOR[k][3] - i) > (small ? 0.6 : 1.6)) this.rooms[k].free(), delete this.rooms[k];
   }
   async enter(k, dark = false) {
     if (this.trip || this.room) return;
@@ -452,17 +506,23 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     try { await this.want(k); } catch (e) { this.trip = null; throw e; }
     const r = this.rooms[k];
     r.dark = dark;
+    r.dk = dark ? 1 : 0;
     this.trip = { k, t: 0, len: this.still ? 0.3 : 1.7, from: this.eye.p.clone(), look: this.look.p.clone(), a: this.door(k, new V3(), -2.4), b: this.door(k, new V3(), 1.4), into: true };
   }
   leave() {
     if (this.trip || !this.room) return;
     this.trip = { k: this.room, t: 0, len: this.still ? 0.3 : 0.75, into: false };
   }
-  focus(k) {
+  focus(k, quick) {
     const r = this.rooms[this.room];
     if (!r) return;
     this.view = r.info.views[k] ? k : "in";
-    this.gyaw = this.gpitch = 0;
+    const [p] = r.info.views[this.view], d = this.q.fromArray(p).sub(r.eye), y = Math.atan2(d.x, -d.z);
+    this.gyaw += Math.atan2(Math.sin(y - this.gyaw), Math.cos(y - this.gyaw)); // the short way round
+    this.gpitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    this.home = [this.gyaw, this.gpitch];
+    this.fling = [0, 0];
+    if (quick) (this.yaw = this.gyaw), (this.pitch = this.gpitch);
   }
   travel(dt) {
     const T = this.trip;
@@ -474,7 +534,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
         T.done = true;
         this.t = i;
         this.u = this.still || !i ? i : i - 0.3;
-        this.du = this.still || !i ? 0 : 0.55;
+        this.v = this.still || !i ? 0 : 5;
         this.ps = this.s(this.u);
         this.pose(0, 0, true);
       }
@@ -491,11 +551,12 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
         this.trip = null;
         this.room = T.k;
         this.view = "in";
-        this.yaw = this.gyaw = this.pitch = this.gpitch = 0;
-        const v = this.rooms[T.k].info.views.in;
-        this.g1.fromArray(v[0]); this.g2.fromArray(v[1]);
-        this.look.set(this.g2);
-        this.eye.set(this.still ? this.g1 : this.g1.lerp(this.g2, -0.14));
+        this.gyaw = 0;
+        this.focus("in", true);
+        if (!this.still) this.yaw -= 0.55; // you turn your head as you come in
+        this.fov = this.wide() + (this.still ? 0 : 7);
+        this.eye.set(this.rooms[T.k].eye);
+        this.fling = [0, 0];
         this.lens();
         this.cb.onRoom(T.k);
         this.cb.onFade(0);
@@ -505,7 +566,6 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       if (p >= 1) {
         this.trip = null;
         this.room = null;
-        this.yaw = this.gyaw = this.pitch = this.gpitch = 0;
         this.aim(this.u, this.g1, this.g2);
         this.look.set(this.g2);
         this.eye.set(this.still ? this.g1 : this.g1.lerp(this.door(T.k, new V3(), -1.5), 0.45));
@@ -517,42 +577,63 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       }
     }
   }
-  inside(r, dt) {
-    const v = r.info.views[this.view] ?? r.info.views.in, d = r.dark ? 1 : 0;
-    this.g1.fromArray(v[0]); this.g2.fromArray(v[1]);
-    if (this.narrow && this.view !== "in") this.g1.lerp(this.g2, -0.22 * this.narrow);
-    if (this.still) this.eye.set(this.g1), this.look.set(this.g2);
-    else this.eye.to(this.g1, dt * 0.62), this.look.to(this.g2, dt * 0.62);
-    r.dk = this.still ? d : (r.dk ?? d) + (d - (r.dk ?? d)) * Math.min(1, dt * 5);
-    if (r.env.length > 1) {
-      r.u.mixAB.value.set(1 - r.dk, r.dk * (this.still ? 1 : 0.93 + 0.07 * Math.sin(this.time * 9) * Math.sin(this.time * 5.3)));
-      r.u.glow.value = 1 - r.dk;
-      const e = r.env[r.dk > 0.5 ? 1 : 0].texture;
-      if (r.e !== e) (r.e = e), r.mats.forEach((m) => (m.envMap = e));
-    }
-    this.r.toneMappingExposure = lerp(EXPOSE[this.room], EXPOSE.dark, r.dk);
-    if (this.bloom) (this.bloom.threshold = 1.15 / this.r.toneMappingExposure), (this.bloom.strength = this.room === "tea" ? 0.08 : 0.2);
+  /* how much you see at once: a room needs more than the street, and a tall screen more still */
+  wide(f = 62) {
+    const a = (this.w - (this.w > 640 ? 440 : 0)) / this.h;
+    return a > 1.15 ? f : Math.min(92, (Math.atan((Math.tan((f * Math.PI) / 360) * 1.15) / Math.max(0.45, a)) * 360) / Math.PI);
+  }
+  inside(r, dt, time) {
+    let [p, zoom, step] = r.info.views[this.view] ?? r.info.views.in;
+    const d = r.dark ? 1 : 0, k = this.still ? 1 : 1 - Math.exp(-dt * 3.4);
+    // stepping forward too far would bend the photograph, so the rest of the way is done with the lens
+    if (zoom && step > 0.12) { const far = r.eye.distanceTo(this.g2.fromArray(p)); zoom = (Math.atan((Math.tan((zoom * Math.PI) / 360) * (far - step)) / (far - 0.12)) * 360) / Math.PI; }
+    // a push of the hand keeps you turning for a moment
+    this.gyaw += this.fling[0] * dt;
+    this.gpitch = clamp(this.gpitch + this.fling[1] * dt, -1.42, 1.42);
+    this.fling = this.fling.map((x) => x * Math.exp(-dt * 3.6));
+    const q = this.still ? 1 : 1 - Math.exp(-dt * (this.held ? 22 : 4.2));
+    this.yaw += (this.gyaw - this.yaw) * q;
+    this.pitch += (this.gpitch - this.pitch) * q;
+    this.fov += (this.wide(zoom ?? 62) - this.fov) * k;
+    const m = this.still ? 0 : 0.02, y = this.yaw, go = Math.min(0.12, step ?? 0);
+    // a step towards what you look at, and a little room to move your head
+    this.g1.set(Math.sin(this.home[0]) * go + Math.cos(y) * this.lx * m, -this.ly * m * 0.5 + (this.still ? 0 : Math.sin(time * 0.9) * 0.004), -Math.cos(this.home[0]) * go + Math.sin(y) * this.lx * m).add(r.eye);
+    this.eye.p.lerp(this.g1, k);
+    r.dk = this.still ? d : r.dk + (d - r.dk) * Math.min(1, dt * 2.6);
+    r.step(time, dt);
+  }
+  /* let go of the thing you were looking at once you have turned well away from it */
+  loose() {
+    if (this.view === "in" || Math.hypot(this.gyaw - this.home[0], this.gpitch - this.home[1]) < 0.42) return;
+    this.view = "in";
   }
 
   /* ---- pointing ---- */
-  drag(dx, dy) {
+  drag(dx, dy, held = true) {
     if (!this.room) return;
-    this.gyaw = clamp(this.gyaw + dx * 0.0032, -1.1, 1.1);
-    this.gpitch = clamp(this.gpitch + dy * 0.0026, -0.45, 0.45);
+    const k = ((this.fov ?? 60) * Math.PI) / 180 / this.h; // the room stays under your finger
+    this.held = held;
+    this.gyaw -= dx * k;
+    this.gpitch = clamp(this.gpitch + dy * k, -1.42, 1.42);
+    this.pull = [-dx * k, dy * k, performance.now()];
+    this.loose();
+  }
+  release() {
+    if (this.room && this.held && this.pull && performance.now() - this.pull[2] < 60 && !this.still) this.fling = [clamp(this.pull[0] * 40, -4, 4), clamp(this.pull[1] * 40, -2, 2)];
+    this.held = false;
   }
   /* a 3D point -> place on the page, or null when it is behind you */
   screen(v) {
     const p = this.q.copy(v).project(this.cam);
     return p.z < 1 && p.z > -1 ? [((p.x + 1) / 2) * this.w, ((1 - p.y) / 2) * this.h] : null;
   }
-  lampAt(k, p) {
-    const f = /^f(\d)/.exec(k); // Tribhuj's boards get narrower one by one: the lamp goes at the end of each
-    if (f) return this.g1.set(p[0], (p[1] - 0.95) / 0.5, p[2] - 1.62 + f[1] * 0.2);
-    return this.g1.fromArray(p).setY(p[1] - (DROP[k] ?? 0.52));
+  /* the lamps hang under things, so they never cover the words */
+  lampAt(r, k, p) {
+    return r.edge[k] ? this.g1.copy(r.edge[k]).setY(r.edge[k].y - 0.09) : this.g1.fromArray(p);
   }
   marks() {
     const r = this.room && this.rooms[this.room];
-    if (r) return Object.entries(r.info.views).filter(([k]) => k !== "in").map(([k, v]) => [k, this.view === k ? null : this.screen(this.lampAt(k, v[1]))]);
+    if (r) return Object.entries(r.info.views).filter(([k]) => k !== "in").map(([k, v]) => [k, this.view === k ? null : this.screen(this.lampAt(r, k, v[0]))]);
     const k = Object.keys(DOOR).find((d) => DOOR[d][3] === this.last && Math.abs(this.u - this.last) < 0.2);
     return k && !this.trip ? [["door", this.screen(this.door(k, this.g1, 0))]] : [];
   }

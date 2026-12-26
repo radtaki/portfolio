@@ -52,13 +52,39 @@ def sign(p, art, w, h, x, y, z, glow=.9, depth=.12, rot=(0, 0, 0), spots=True):
             lathe("bulb", [(0, .02), (.022, .01), (.026, -.01), (0, -.03)], K("warm"), 10, (X, -.435, h / 2 + .085), parent=e)
             lamp(e, (X, -.5, h / 2 + .04), 16, "#ffd09a", .05)
     return e
+def label_art():
+    """sixteen packets: soap, biscuits, tea, noodles... made-up patterns, no brands"""
+    f = f"{W}/art/labels.png"
+    if not os.path.exists(f):
+        from PIL import Image, ImageDraw; im = Image.new("RGB", (1024, 1024)); d = ImageDraw.Draw(im); r = random.Random(8); C_ = ["#c0392b", "#f4c12e", "#1f7a8c", "#f7f3e9", "#2a8d5c", "#e0561f", "#5b3a8c", "#ee9ab0", "#1f3f70", "#a9cf5a", "#7a3b26", "#ffe2a0"]
+        for i in range(16):
+            x, y = i % 4 * 256, i // 4 * 256; a, b, c = r.sample(C_, 3); d.rectangle((x, y, x + 255, y + 255), fill=a); k = i % 5
+            if k == 0: d.ellipse((x + 38, y + 40, x + 218, y + 190), fill=b); d.ellipse((x + 78, y + 70, x + 178, y + 160), fill=c)
+            if k == 1: d.polygon([(x, y + 170), (x + 256, y + 90), (x + 256, y + 256), (x, y + 256)], fill=b); d.ellipse((x + 150, y + 120, x + 230, y + 200), fill=c)
+            if k == 2: d.rectangle((x, y + 60, x + 256, y + 150), fill=b); [d.ellipse((x + 20 + q * 58, y + 170, x + 62 + q * 58, y + 212), fill=c) for q in range(4)]
+            if k == 3: [d.polygon([(x + 128, y + 118), (x + 128 + 130 * cos(q * pi / 6), y + 118 + 130 * sin(q * pi / 6)), (x + 128 + 130 * cos((q + .5) * pi / 6), y + 118 + 130 * sin((q + .5) * pi / 6))], fill=b) for q in range(12)]; d.ellipse((x + 78, y + 68, x + 178, y + 168), fill=c)
+            if k == 4: [d.rectangle((x + q * 32, y, x + q * 32 + 15, y + 255), fill=b) for q in range(8)]; d.rectangle((x + 24, y + 70, x + 232, y + 170), fill=c)
+            w = r.randrange(110, 180); d.rectangle((x + 128 - w // 2, y + 98, x + 128 + w // 2, y + 122), fill="#ffffff" if c != "#f7f3e9" else "#7a1f2a"); d.rectangle((x + 128 - w // 3, y + 130, x + 128 + w // 3, y + 138), fill="#ffffff" if a != "#f7f3e9" else "#222222"); d.rectangle((x, y + 236, x + 255, y + 255), fill=c)
+        im.save(f)
+    return f
+def packet(p, w, d, h, loc, cell, r=.006):
+    """a printed packet: the same label on every side"""
+    m = bpy.data.materials.get("art_labels") or mat("art_labels", rough=.38, art=label_art()); o = box("good", (w, d, h), loc, m, r, 1, parent=p); q = o.data; uv = q.uv_layers[0].data; cx_, cy_ = cell % 4, 3 - cell // 4
+    for f in q.polygons:
+        side = abs(f.normal.x) > .7; top = abs(f.normal.z) > .7
+        for l in f.loop_indices: v = q.vertices[q.loops[l].vertex_index].co; a = (v.y / d if side else v.x / w) + .5; b = .04 if top else v.z / h + .5; uv[l].uv = ((cx_ + .02 + .96 * min(1, max(0, a))) / 4, (cy_ + .02 + .96 * min(1, max(0, b))) / 4)
+    return o
 def goods(p, x0, x1, y, z, rnd, hmax=.3):
+    """packets, jars and tins, standing in rows of the same kind like in a real shop"""
     x = x0
     while x < x1 - .08:
-        w = rnd.uniform(.07, .2); h = rnd.uniform(.12, hmax); c = mat(f"good{rnd.randrange(12)}", rnd.choice(CLOTH + ["#d33", "#fff2d0", "#275d38", "#f58a1f"]) if 0 else ["#c0392b", "#f4d35e", "#1f7a8c", "#f7f3e9", "#2a9d5c", "#e76f51", "#7b4fa3", "#f3a5b6", "#254e70", "#b7d968", "#8c4a2f", "#ffe8b0"][rnd.randrange(12)] if 0 else None or "#c0392b", .5) if 0 else goodm(rnd.randrange(12))
-        if rnd.random() < .3: lathe("jar", [(0, 0), (w * .45, .004), (w * .48, .02), (w * .48, h * .75), (w * .3, h * .85), (w * .33, h * .87), (w * .33, h), (0, h)], c, 10, (x + w / 2, y, z), parent=p)
-        else: box("good", (w * .94, .14, h), (x + w / 2, y, z + h / 2), c, .012, 1, parent=p)
-        x += w + .012
+        w = rnd.uniform(.07, .16); h = rnd.uniform(.13, hmax); n = rnd.choice([1, 2, 2, 3, 4]); jar = rnd.random() < .28; cell = rnd.randrange(16); c = goodm(rnd.randrange(12))
+        for _ in range(n):
+            if x > x1 - w: break
+            if jar: g = mat("jarglass", "#dfeae4", .06, alpha=.28); lathe("jar", [(0, 0), (w * .45, .004), (w * .48, .02), (w * .48, h * .75), (w * .34, h * .85)], c, 10, (x + w / 2, y, z), parent=p); lathe("lid", [(w * .36, h * .84), (w * .38, h * .86), (w * .38, h), (0, h)], K("redi" if cell % 2 else "alu"), 10, (x + w / 2, y, z), parent=p)
+            else: packet(p, w * .94, .12, h, (x + w / 2, y + rnd.uniform(-.012, .012), z + h / 2), cell, .005)
+            x += w + .008
+        x += .012
 def goodm(i): return mat(f"good{i}", ["#c0392b", "#f4d35e", "#1f7a8c", "#f7f3e9", "#2a9d5c", "#e76f51", "#7b4fa3", "#f3a5b6", "#254e70", "#b7d968", "#8c4a2f", "#ffe8b0"][i], .5)
 def awning(p, w, z, c1, c2, d=1.15, drop=.42):
     N = max(6, round(w / .35)); 
@@ -81,8 +107,10 @@ def shop(p, w, rnd, k, open_=True):
     else:
         box("back", (iw, .06, H), (0, D, H / 2), K("tile"), 0, parent=p); box("fl", (iw + .6, D, .06), (0, D / 2 + .1, .15), K("floor"), 0, parent=p); box("ceil", (iw + .6, D, .06), (0, D / 2 + .2, H), wall, 0, parent=p)
         for s in (-1, 1): box("sw", (.06, D, H), (s * iw / 2, D / 2, H / 2), K("tile"), 0, parent=p)
-        for z in (.55, 1.0, 1.45, 1.9, 2.35): box("sh", (iw - .1, .3, .03), (0, D - .2, z), K("wood2"), .006, 1, parent=p); goods(p, -iw / 2 + .1, iw / 2 - .1, D - .2, z + .015, rnd)
+        for z in (.55, .92, 1.29, 1.66, 2.03, 2.4): box("sh", (iw - .1, .3, .03), (0, D - .2, z), K("wood2"), .006, 1, parent=p); goods(p, -iw / 2 + .1, iw / 2 - .1, D - .2, z + .015, rnd)
         box("cnt", (iw * .62, .5, .9), (-iw * .16, .75, .62), K("wood"), .03, 2, parent=p); box("cntt", (iw * .64, .56, .04), (-iw * .16, .75, 1.09), K("wood2"), .012, 2, parent=p); goods(p, -iw * .44, iw * .1, .68, 1.11, rnd, .26)
+        for k_ in range(int(iw / .3)):  # strips of packets hanging in the doorway
+            if rnd.random() < .62: hx, c_ = -iw / 2 + .2 + k_ * .3, rnd.randrange(16); tube("w", [(hx, .34, 2.75), (hx, .34, 1.7)], .002, K("wire"), 3, parent=p); [packet(p, .1, .02, .12, (hx, .34, 2.68 - q * .128), c_, .004) for q in range(rnd.randrange(3, 8))]
         box("roll", (iw, .3, .32), (0, .3, H - .16), K("shutter"), .1, 3, parent=p)
         box("tube", (1.1, .04, .04), (0, 1.3, H - .1), K("tube"), .018, 2, parent=p); lamp(p, (0, 1.3, H - .16), 70, "#ffe3bd" if rnd.random() < .6 else "#dcebff", 1.0, "AREA", (0, 0, 0), .15)
     sign(p, f"shop{k % 8}", w * .9, w * .225, 0, -.14, H + .47 + w * .02, .55)
@@ -147,9 +175,11 @@ def hanging(p, k, x, z, side, rnd):
     for q in (.4, -.4): tube("hsa", [(.5, 0, q), (.64, 0, q)], .015, K("iron"), 6, parent=e)
 def block(s, side, w, i, rnd, floors=None):
     p = place("block", s, side * PW); fl = floors or rnd.choice([2, 3, 3, 4]); shop(p, w, rnd, i * 3 + (1 if side > 0 else 0), rnd.random() < .72); upper(p, w, fl, i, rnd)
+    for q in (-1, 1): box("side", (.2, 6, 3.4), (q * (w / 2 - .125), 3.45, 1.7), K("brick"), 0, parent=p)
     if rnd.random() < .65: awning(p, w * .9, 3.05, rnd.randrange(8), 3)
     for k in range(rnd.randrange(1, 3)): hanging(p, i * 5 + k * 3 + (side > 0) * 2, rnd.uniform(-.32, .32) * w, 4.55 + k * 1.15, side, rnd)
-    for k in range(rnd.randrange(1, 4)):
+    import market
+    for k in range(0 if any(q == side and abs(a - s) < w / 2 + 1.6 for a, q, _ in market.plan()) else rnd.randrange(1, 4)):
         n, h = rnd.choice([("plastic_monobloc_chair_01", .82), ("plastic_crate_01", .3), ("small_lpg_tank", .62), ("wooden_stool_01", .46), ("potted_plant_04", .7), ("cardboard_box_01", .35), ("plastic_crate_03", .3)])
         prop(n, (rnd.uniform(-.42, .42) * w, -.55 - rnd.random() * .3, 0.0), rnd.uniform(0, 360), parent=p, height=h)
     return p
@@ -169,6 +199,15 @@ def ground(s0, s1):
     n = round((s1 - s0) / .8)
     for i in range(n):
         for q in (-1, 1): e = place("k", s0 + (i + .5) * (s1 - s0) / n, q * (RW + .08), .08, "along"); box("kerb", (.17, .775, .2), (0, 0, 0), K("kerbA" if i % 2 else "kerbB"), .035, 2, parent=e)
+def litter(s0, s1):
+    r = random.Random(int(s0) + 77); lf = [mat("leafdry0", "#8a6a34", .8), mat("leafdry1", "#6f7a34", .8), mat("paper", "#d9d2c0", .8)]; vs, fs, mi = [], [], []
+    for _ in range(int((s1 - s0) * 9)):
+        q = r.choice([-1, 1]) * (RW - abs(r.gauss(0, .28))) if r.random() < .7 else r.uniform(-PW, PW); s = r.uniform(s0, s1); z = .165 if abs(q) > RW + .17 else .05 * (1 - (q / RW) ** 2) + .003 if abs(q) < RW else None
+        if z is None: continue
+        c = at(s, q, z + .006); a = r.uniform(0, 6.3); l = r.uniform(.025, .06); u = V((cos(a), sin(a), r.uniform(-.1, .35))) * l; w = V((-sin(a), cos(a), r.uniform(-.1, .35))) * l * r.uniform(.35, .7); n = len(vs); vs += [c - u, c - w, c + u, c + w]; fs.append((n, n + 1, n + 2, n + 3)); mi.append(r.choice([0, 0, 1, 2]))
+    o = mesh("litter", vs, fs, lf[0], None, [(0, 0)] * len(vs), smooth=False); [o.data.materials.append(m) for m in lf[1:]]; o.data.polygons.foreach_set("material_index", mi)
+    for s in range(math.ceil(s0 / 23) * 23, math.ceil(s1), 23):
+        if s0 <= s < s1: e = place("mh", s + 3.3, -1.15 if (s // 23) % 2 else 1.3, .034, "along"); lathe("lm", [(0, .006), (.30, .006), (.305, .012), (.35, .012), (.36, .0)], K("iron"), 32, parent=e); [box("mhb", (.5 - abs(k) * .05, .016, .008), (0, k * .055, .01), K("iron"), .002, 1, parent=e) for k in range(-4, 5)]
 def wires(s0, s1, rnd, step=15, skip=()):
     s = math.ceil(s0 / step) * step
     def cat(p, q, sag, r): tube("w", [p.lerp(q, t / 10) - V((0, 0, sag * sin(pi * t / 10))) for t in range(11)], r, K("wire"), 4, caps=False)

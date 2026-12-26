@@ -18,6 +18,7 @@ export default function App() {
   const [item, setItem] = useState(-1);
   const [opening, setOpening] = useState(false);
   const [video, setVideo] = useState(null);
+  const [turned, setTurned] = useState(false); // has found out that you can look around
   const [text, setText] = useState(location.hash === "#text");
   const busy = video != null || text;
 
@@ -94,7 +95,7 @@ export default function App() {
       if (e.target.closest?.(".card")?.scrollHeight > e.target.closest?.(".card")?.clientHeight + 2) return;
       e.preventDefault();
       const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-      if (r.room) r.drag(-d * 0.35, 0);
+      if (r.room) r.drag(-d * 0.35, 0, false);
       else r.move(Math.max(-0.22, Math.min(0.22, d * (e.deltaMode ? 0.04 : 0.0012))));
     };
     let g = null;
@@ -106,6 +107,7 @@ export default function App() {
       }
       if (!g) return;
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) g.moved = true;
+      if (g.moved && r.room) setTurned(true);
       if (g.moved) r.room ? r.drag(e.clientX - g.lx, e.clientY - g.ly) : r.move((g.ly - e.clientY) * 0.0042);
       g.lx = e.clientX;
       g.ly = e.clientY;
@@ -113,14 +115,16 @@ export default function App() {
     const up = (e) => {
       if (g && !g.moved && r.bellAt(e.clientX, e.clientY)) bell();
       g = null;
+      r.release();
     };
-    const drop = () => (g = null);
+    const drop = () => ((g = null), r.release());
     const key = (e) => {
       if (e.key === "Escape" && r.room) return leave();
       if (e.target.closest?.("a,button") && (e.key === " " || e.key === "Enter")) return;
       const fwd = ["ArrowDown", "ArrowRight", " ", "PageDown"].includes(e.key), back = ["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key);
       if (e.key === "Enter" && !r.room) enter();
       else if (fwd || back) r.room ? step(fwd ? 1 : -1) : r.go(Math.round(r.t) + (fwd ? 1 : -1));
+      else if (r.room && /^[ad]$/i.test(e.key)) r.drag(e.key.toLowerCase() === "a" ? 160 : -160, 0, false), setTurned(true);
       else return;
       e.preventDefault();
     };
@@ -159,6 +163,7 @@ export default function App() {
           c.room && <button key="door" data-k="door" className="is-door" onClick={enter} tabIndex={-1} aria-hidden="true"><i /><span>{c.door}</span></button>
         )}
       </div>
+      {inside && !turned && !text && <p className="hint" key={room}>Drag to look all the way around</p>}
       <div className="fade" ref={fade} />
       {state === "loading" && !text && <div className="load"><span>Taki</span><i style={{ transform: `scaleX(${0.04 + pct * 0.96})` }} /></div>}
       {state === "ready" && !text && (

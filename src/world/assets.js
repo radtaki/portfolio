@@ -20,6 +20,7 @@ const get = async (f) => {
   if (!r.ok) throw new Error(`${f}: ${r.status}`);
   return r;
 };
+export const file = get;
 let texList;
 const lists = () => (texList ??= get("tex.json").then((r) => r.json()));
 
@@ -39,7 +40,7 @@ export function picture(file, { srgb = false, max = 4096, repeat = false, mips =
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.generateMipmaps = mips;
     if (!mips) t.minFilter = THREE.LinearFilter;
-    t.anisotropy = repeat || srgb ? (small ? 4 : 8) : 1;
+    t.anisotropy = repeat || srgb ? (small ? 4 : 16) : 1;
     t.needsUpdate = true;
     return t;
   })());
@@ -173,7 +174,7 @@ function material(name, d, tl, opt) {
       if (d.e) m.emissiveMap = t;
       if (d.cut || name.startsWith("folk") || name.startsWith("puller")) m.alphaTest = 0.4;
     }));
-  if (d.nor && tl.tex[d.nor]) wait.push(picture(`tex/${tl.tex[d.nor]}`, { repeat: true, max: 512 }).then((t) => ((m.normalMap = t), m.normalScale.set(1, -1))));
+  if (d.nor && tl.tex[d.nor]) wait.push(picture(`tex/${tl.tex[d.nor]}`, { repeat: true, max: small ? 512 : 1024 }).then((t) => ((m.normalMap = t), m.normalScale.set(1, -1))));
   if (tl.rm?.[d.rough]) wait.push(picture(`tex/${tl.rm[d.rough]}`, { repeat: true }).then((t) => ((m.roughnessMap = m.metalnessMap = t), (m.roughness = m.metalness = 1))));
   if (/^(field|cloth|art_cloth|velvet|leaf|awn)|gamcha|ribbon/.test(name)) m.side = THREE.DoubleSide;
   return Promise.all(wait).then(() => m);
@@ -181,7 +182,7 @@ function material(name, d, tl, opt) {
 
 /* one piece of street, or one room */
 export async function loadScene(name, { pmrem, lights }) {
-  const [j, tl, ...lm] = await Promise.all([unpack(`${name}.json`), lists(), ...lights.map((l) => picture(`${name}_${l}.webp`, { max: small ? 768 : 2048 }))]);
+  const [j, tl, ...lm] = await Promise.all([unpack(`${name}.json`), lists(), ...lights.map((l) => picture(`${name}_${l}${small ? "_s" : ""}.webp`, { max: 2048 }))]);
   const u = { mixAB: { value: new THREE.Vector2(1, 1) }, glow: { value: 1 }, tint: { value: new THREE.Vector3(1, 1, 1) }, amb: { value: new THREE.Vector3() } };
   const pics = j.parts.env.env, sets = lights[1] === "p" ? [[0], [1], [0, 1]] : lights.map((_, i) => [i]); // day, power, both
   const env = sets.map(([a, b]) => {

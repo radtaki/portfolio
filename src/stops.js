@@ -1,5 +1,5 @@
 /* What the card says at each stop, and in the room behind each door.
-   spots: the keys are places in the room, set in tools/blender/rooms.py */
+   spots: the keys are places in the room, set in tools/blender/interiors.py */
 import { ABOUT, NOW, VIDEOS, YT_WORKFLOW, YT_LESSON, FUNNEL, EVENTS, PROJECTS, COMPETITION, AD_CAMPAIGN, LINKS, TRIBHUJ, TRIBHUJ_LESSON, CHAPTERS, AS_OF } from "./content.js";
 
 export const STOPS = [
