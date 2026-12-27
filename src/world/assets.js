@@ -10,24 +10,41 @@ export const small = Math.min(innerWidth, innerHeight) < 560;
 const packs = {};
 const packed = async (f) => {
   for (const n of ["tex-a.json", "tex-b.json"]) {
-    const p = await (packs[n] ??= fetch(ROOT + n).then((r) => r.json()));
+    const p = await (packs[n] ??= get(n).then((r) => r.json()).catch((e) => { delete packs[n]; throw e; }));
     if (p[f]) return new Response(Uint8Array.from(atob(p[f]), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/webp" } });
   }
 };
 const get = async (f) => {
   if (import.meta.env.VITE_PREVIEW && f.startsWith("tex/")) return packed(f);
-  const r = await fetch(ROOT + f);
-  if (!r.ok) throw new Error(`${f}: ${r.status}`);
-  return r;
+  // mobile data drops out now and then, so ask again before giving up
+  for (let n = 0; ; n++) {
+    try {
+      const r = await fetch(ROOT + f);
+      if (!r.ok) throw Object.assign(new Error(`${f}: ${r.status}`), { gone: r.status === 404 });
+      const body = await r.arrayBuffer(); // the whole of it, or it doesn't count
+      return new Response(body, { headers: { "Content-Type": r.headers.get("Content-Type") ?? "" } });
+    } catch (e) {
+      if (e.gone || n > 2) throw e;
+      await new Promise((ok) => setTimeout(ok, 700 * 2 ** n));
+    }
+  }
 };
 export const file = get;
 let texList;
-const lists = () => (texList ??= get("tex.json").then((r) => r.json()));
+const lists = () => (texList ??= get("tex.json").then((r) => r.json()).catch((e) => { texList = null; throw e; }));
 
 /* pictures are fetched, not linked, so they also work inside a sandboxed preview */
-const cache = {};
+const cache = {}, users = {};
+/* call this once for every picture() you no longer need: the last one out turns off the light */
+export function drop(file) {
+  if (!cache[file] || --users[file] > 0) return;
+  cache[file].then((t) => (t.dispose(), t.image.close?.()), () => 0);
+  delete cache[file];
+}
 export function picture(file, { srgb = false, max = 4096, repeat = false, mips = true } = {}) {
-  return (cache[file] ??= (async () => {
+  users[file] = (cache[file] ? users[file] : 0) + 1;
+  if (cache[file]) return cache[file];
+  const p = (cache[file] = (async () => {
     const blob = await (await get(file)).blob();
     let bmp = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     if (Math.max(bmp.width, bmp.height) > max) {
@@ -44,6 +61,8 @@ export function picture(file, { srgb = false, max = 4096, repeat = false, mips =
     t.needsUpdate = true;
     return t;
   })());
+  p.catch(() => cache[file] === p && delete cache[file]); // a failed one can be asked for again
+  return p;
 }
 
 /* Turns a squeezed file (tools/blender/squeeze.py) back into shapes. Runs in a worker so the ride never stutters. */
@@ -157,6 +176,7 @@ radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*clam
   return m;
 }
 
+const take = picture;
 function material(name, d, tl, opt) {
   const rough = tl.rough[d.rough] ?? d.r;
   const m = new THREE[opt.coat && d.coat ? "MeshPhysicalMaterial" : "MeshStandardMaterial"]({ color: new THREE.Color(...d.c), roughness: Math.max(0.05, rough), metalness: opt.coat ? d.m : Math.min(0.72, d.m) });
@@ -168,6 +188,7 @@ function material(name, d, tl, opt) {
   if (d.a) (m.transparent = true), (m.opacity = d.a), (m.depthWrite = false);
   const wait = [];
   const cap = small ? 512 : 1024;
+  const picture = (f, o) => (opt.used?.push(f), take(f, o));
   if (d.map && tl.tex[d.map])
     wait.push(picture(`tex/${tl.tex[d.map]}`, { srgb: true, repeat: true, max: name.startsWith("art_") ? 1024 : cap }).then((t) => {
       m.map = t;
@@ -181,8 +202,19 @@ function material(name, d, tl, opt) {
 }
 
 /* one piece of street, or one room */
-export async function loadScene(name, { pmrem, lights }) {
-  const [j, tl, ...lm] = await Promise.all([unpack(`${name}.json`), lists(), ...lights.map((l) => picture(`${name}_${l}${small ? "_s" : ""}.webp`, { max: 2048 }))]);
+export async function loadScene(name, opt) {
+  const used = [];
+  try {
+    return await build(name, opt, used);
+  } catch (e) {
+    used.forEach(drop);
+    throw e;
+  }
+}
+async function build(name, { pmrem, lights }, used) {
+  const maps = lights.map((l) => `${name}_${l}${small ? "_s" : ""}.webp`);
+  used.push(...maps);
+  const [j, tl, ...lm] = await Promise.all([unpack(`${name}.json`), lists(), ...maps.map((f) => picture(f, { max: 2048 }))]);
   const u = { mixAB: { value: new THREE.Vector2(1, 1) }, glow: { value: 1 }, tint: { value: new THREE.Vector3(1, 1, 1) }, amb: { value: new THREE.Vector3() } };
   const pics = j.parts.env.env, sets = lights[1] === "p" ? [[0], [1], [0, 1]] : lights.map((_, i) => [i]); // day, power, both
   const env = sets.map(([a, b]) => {
@@ -193,7 +225,7 @@ export async function loadScene(name, { pmrem, lights }) {
   const group = new THREE.Group(), mats = [];
   for (const part of ["big", "small"]) {
     const p = j.parts[part], big = part === "big";
-    const ms = await Promise.all(p.g.map(([m]) => material(m, j.mats[m], tl, {}).then((x) => ((x.envMap = env[0].texture), bakedPatch(x, { lm: big && lm, k: j.k, u, n: lights.length })))));
+    const ms = await Promise.all(p.g.map(([m]) => material(m, j.mats[m], tl, { used }).then((x) => ((x.envMap = env[0].texture), bakedPatch(x, { lm: big && lm, k: j.k, u, n: lights.length })))));
     const mesh = new THREE.Mesh(geometry(p), ms);
     mesh.position.set(...p.o);
     mesh.scale.setScalar(p.q / 65535);
@@ -201,7 +233,14 @@ export async function loadScene(name, { pmrem, lights }) {
     mats.push(...ms);
   }
   for (const p of Object.values(j.parts)) p.attrs = p.index = p.env = null;
-  return { group, u, env, mats, info: j };
+  const free = () => {
+    group.removeFromParent();
+    group.children.forEach((m) => m.geometry.dispose());
+    mats.forEach((m) => m.dispose());
+    env.forEach((e) => e.dispose());
+    used.splice(0).forEach(drop);
+  };
+  return { group, u, env, mats, info: j, free };
 }
 
 /* the rickshaw is lit live: its light comes from the spot of road it is on */

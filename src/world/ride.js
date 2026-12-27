@@ -155,8 +155,13 @@ export class Ride {
       this.r.compileAsync?.(s.group, this.cam, this.scene);
       return s;
     });
-    this.segs[i].catch((e) => ((this.segs[i].bad = true), console.error(e)));
-    return this.segs[i];
+    const q = this.segs[i];
+    q.catch((e) => {
+      console.error(e);
+      q.bad = true;
+      setTimeout(() => this.segs[i] === q && delete this.segs[i], 4000); // then it may be asked for again
+    });
+    return q;
   }
   /* asks for the street around u, and says whether it has arrived */
   ready(u) {
@@ -354,7 +359,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       const top = 7.5 + 5 * clamp((far - 14) / 40), want = way ? Math.sign(D) * Math.min(top, Math.sqrt(2 * 2.7 * far) * 0.94, far * 1.9) : 0;
       const push = 3.3 * (1 + 0.4 * Math.sin((this.ped ?? 0) * 2)), brake = 5.2;
       const up = Math.abs(want) > Math.abs(this.v ?? 0) && want * (this.v ?? 0) >= 0;
-// force builds up and dies away, it never switches on
+      // force builds up and dies away, it never switches on
       const pull = clamp((want - this.v) * 7, -(up ? push : brake), up ? push : brake);
       this.force = (this.force ?? 0) + clamp(pull - (this.force ?? 0), -17 * dt, 17 * dt);
       this.v += this.force * dt;
@@ -481,12 +486,15 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     }
   }
   probes() {
-    const n = this.segs.filter((q) => q?.ok).length;
-    if (n !== this.pn) {
-      this.pn = n;
-      this.pr = this.segs.flatMap((q) => (q?.ok ? q.ok.info.probes.map((x) => ({ ...x, seg: q.ok.i, sund: q.ok.info.sun, sunc: q.ok.info.sunc })) : []));
+    // the measured light is tiny, so it stays when its piece of street goes
+    const seen = (this.seen ??= []);
+    let fresh = this.pn < 0;
+    for (const q of this.segs) if (q?.ok && !seen[q.ok.i]) (seen[q.ok.i] = { info: q.ok.info, told: false }), (fresh = true);
+    if (fresh) {
+      this.pn = 0;
+      this.pr = seen.flatMap((q, i) => q.info.probes.map((x) => ({ ...x, seg: i, sund: q.info.sun, sunc: q.info.sunc })));
       this.life?.light(this.pr);
-      if (this.life) for (const q of this.segs) if (q?.ok && !q.ok.told && q.ok.info.folk) (q.ok.told = true), this.life.settle(q.ok.i, q.ok.info.folk);
+      if (this.life) seen.forEach((q, i) => !q.told && q.info.folk && ((q.told = true), this.life.settle(i, q.info.folk)));
     }
     return this.pr;
   }
@@ -506,9 +514,19 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       return r;
     }));
   }
+  /* A phone has little memory: it keeps the street around you, and lets go of the rest */
+  sweep(s) {
+    if (!small) return;
+    this.segs.forEach((q, i) => {
+      if (!q?.ok || (SPAN[i][1] > s - 45 && SPAN[i][0] < s + 90)) return;
+      delete this.segs[i];
+      q.ok.free();
+    });
+  }
   /* pictures this large are thrown away once you are well past them */
   tidy() {
     const i = Math.round(this.u);
+    this.sweep(this.s(this.u));
     for (const k in this.rooms) if (this.rooms[k].ready && k !== this.room && k !== this.trip?.k && Math.abs(DOOR[k][3] - i) > (small ? 0.6 : 1.6)) this.rooms[k].free(), delete this.rooms[k];
   }
   async enter(k, dark = false) {
@@ -541,6 +559,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     if (T.cut != null) {
       const half = T.len / 2, i = T.cut;
       if (!T.done && T.t >= half) {
+        if (!T.swept) (T.swept = true), this.sweep(this.s(i)); // make room first: nobody can see the street now
         if (!this.ready(i)) return;
         T.done = true;
         this.t = i;

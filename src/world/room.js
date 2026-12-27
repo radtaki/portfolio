@@ -2,7 +2,7 @@
    wrapped around you at the true distance of everything in it. The things you can read are laid over it sharp,
    and what moves in there is alive: fans, steam, dust in the sun, the man making tea. */
 import * as THREE from "three";
-import { file, picture, small } from "./assets.js";
+import { drop, file, picture as take, small } from "./assets.js";
 import { lib, person, shared } from "./life.js";
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
@@ -69,9 +69,19 @@ float blade=1.-smoothstep(w*.55,w+.34,d);float ring=smoothstep(.11,.14,r)*(1.-sm
 });
 
 export async function loadRoom(k, r) {
+  const used = [];
+  try {
+    return await build(k, r, used);
+  } catch (e) {
+    used.forEach(drop);
+    throw e;
+  }
+}
+async function build(k, r, used) {
+  const picture = (f, o) => (used.push(f), take(f, o));
   const s = small ? "_s" : "", tags = k === "studio" ? ["studio", "studio_d"] : [k];
   const [j, ...pan] = await Promise.all([file(`room_${k}.json`).then((q) => q.json()), ...tags.map((t) => picture(`pano_${t}${s}.webp`, { srgb: true, max: Math.min(r.capabilities.maxTextureSize, small ? 4096 : 8192) }))]);
-  const scene = new THREE.Scene(), eye = new V3(...j.eye), live = [], bin = [];
+  const scene = new THREE.Scene(), eye = new V3(...j.eye), live = [];
   pan.forEach((t) => ((t.wrapS = THREE.RepeatWrapping), (t.anisotropy = small ? 4 : 12), r.initTexture(t)));
   const skin = new THREE.Mesh(shell(j, 0.35), photo(pan[0], pan[1]));
   skin.position.copy(eye);
@@ -92,7 +102,6 @@ export async function loadRoom(k, r) {
     m.renderOrder = 1;
     scene.add(m);
     out.edge[key] = q[0].clone().add(q[1]).multiplyScalar(0.5);
-    bin.push(map);
     return m;
   }));
   for (const f of j.fans ?? []) {
@@ -144,7 +153,7 @@ export async function loadRoom(k, r) {
     for (const f of live) f(t, dt);
   };
   out.free = () => {
-    [...pan, ...bin].forEach((t) => (t.dispose(), t.image?.close?.()));
+    used.splice(0).forEach(drop);
     scene.traverse((o) => o !== scene && (o.geometry !== fanGeo && o.geometry?.dispose(), [o.material].flat().forEach((m) => m?.dispose())));
   };
   return out;
