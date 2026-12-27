@@ -82,7 +82,7 @@ def goods(p, x0, x1, y, z, rnd, hmax=.3):
         for _ in range(n):
             if x > x1 - w: break
             if jar: g = mat("jarglass", "#dfeae4", .06, alpha=.28); lathe("jar", [(0, 0), (w * .45, .004), (w * .48, .02), (w * .48, h * .75), (w * .34, h * .85)], c, 10, (x + w / 2, y, z), parent=p); lathe("lid", [(w * .36, h * .84), (w * .38, h * .86), (w * .38, h), (0, h)], K("redi" if cell % 2 else "alu"), 10, (x + w / 2, y, z), parent=p)
-            else: packet(p, w * .94, .12, h, (x + w / 2, y + rnd.uniform(-.012, .012), z + h / 2), cell, .005)
+            else: packet(p, w * .94, .12, h, (x + w / 2, y + rnd.uniform(-.012, .012), z + h / 2), cell, 0)
             x += w + .008
         x += .012
 def goodm(i): return mat(f"good{i}", ["#c0392b", "#f4d35e", "#1f7a8c", "#f7f3e9", "#2a9d5c", "#e76f51", "#7b4fa3", "#f3a5b6", "#254e70", "#b7d968", "#8c4a2f", "#ffe8b0"][i], .5)
@@ -110,7 +110,7 @@ def shop(p, w, rnd, k, open_=True):
         for z in (.55, .92, 1.29, 1.66, 2.03, 2.4): box("sh", (iw - .1, .3, .03), (0, D - .2, z), K("wood2"), .006, 1, parent=p); goods(p, -iw / 2 + .1, iw / 2 - .1, D - .2, z + .015, rnd)
         box("cnt", (iw * .62, .5, .9), (-iw * .16, .75, .62), K("wood"), .03, 2, parent=p); box("cntt", (iw * .64, .56, .04), (-iw * .16, .75, 1.09), K("wood2"), .012, 2, parent=p); goods(p, -iw * .44, iw * .1, .68, 1.11, rnd, .26)
         for k_ in range(int(iw / .3)):  # strips of packets hanging in the doorway
-            if rnd.random() < .62: hx, c_ = -iw / 2 + .2 + k_ * .3, rnd.randrange(16); tube("w", [(hx, .34, 2.75), (hx, .34, 1.7)], .002, K("wire"), 3, parent=p); [packet(p, .1, .02, .12, (hx, .34, 2.68 - q * .128), c_, .004) for q in range(rnd.randrange(3, 8))]
+            if rnd.random() < .62: hx, c_ = -iw / 2 + .2 + k_ * .3, rnd.randrange(16); tube("w", [(hx, .34, 2.75), (hx, .34, 1.7)], .002, K("wire"), 3, parent=p); [packet(p, .1, .02, .12, (hx, .34, 2.68 - q * .128), c_, 0) for q in range(rnd.randrange(3, 8))]
         box("roll", (iw, .3, .32), (0, .3, H - .16), K("shutter"), .1, 3, parent=p)
         box("tube", (1.1, .04, .04), (0, 1.3, H - .1), K("tube"), .018, 2, parent=p); lamp(p, (0, 1.3, H - .16), 70, "#ffe3bd" if rnd.random() < .6 else "#dcebff", 1.0, "AREA", (0, 0, 0), .15)
     sign(p, f"shop{k % 8}", w * .9, w * .225, 0, -.14, H + .47 + w * .02, .55)
@@ -134,7 +134,7 @@ def laundry(p, x, y, z, w, rnd):
     tube("line", [(x - w / 2, y, z), (x, y, z - .05), (x + w / 2, y, z)], .003, K("wire"), 4, 4, parent=p); q = x - w / 2 + .1
     while q < x + w / 2 - .25:
         a, h, k = rnd.uniform(.25, .5), rnd.uniform(.4, .75), rnd.random() * 6; q2 = q
-        grid("wash", lambda u, v: (q2 + a * u, y + .025 * sin(u * 9 + k) * v + .02 * sin(v * 5), z - .03 - h * v), 10, 6, clothm(rnd.randrange(8)), p); q += a + .06
+        grid("wash", lambda u, v: (q2 + a * (1 - u), y + .025 * sin(u * 9 + k) * v + .02 * sin(v * 5), z - .03 - h * v), 10, 6, clothm(rnd.randrange(8)), p); q += a + .06
 def upper(p, w, floors, i, rnd, y0=3.45, fh=3.0, plain=False):
     wall = wallm(i); trim = ["greeni", "bluei", "redi", "alu"][i % 4]; bays = 2 if w < 5.4 else 3; bw = w / bays; ww, wh = bw * .62, 1.35; D = 7
     box("side", (w, .12, floors * fh), (0, D, y0 + floors * fh / 2), wall, 0, parent=p)

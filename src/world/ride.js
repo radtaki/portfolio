@@ -15,7 +15,7 @@ const RIDE = { c: [6.6, 0.5, 2.35], l: [12, 0, 2.2] };
 /* camera at each stop: [metres behind, side, height], look: [metres ahead, side, height] */
 const CAM = [
   { c: [3.9, 1.5, 1.75], l: [0.2, -0.1, 1.12] },
-  { c: [8.2, -2.5, 2.3], l: [1.2, 2.9, 2.35] },
+  { c: [8.2, -1.7, 2.2], l: [1.2, 2.9, 2.35] },
   { c: [7.4, 2.5, 2.1], l: [0.8, -4.2, 3.0] },
   { c: [6.0, -0.9, 1.9], l: [6, 1.6, 1.9] },
   { c: [13, -2.6, 2.5], l: [1.5, 2.8, 5.6] },
@@ -31,7 +31,7 @@ const SPAN = [[-18, 19], [19, 49], [49, 80], [80, 120], [120, 151], [151, 181], 
 /* [exposure, haze colour, haze start, haze end, sky picture, sky strength] */
 const DAY = [
   [0.85, "#c9d6e2", 30, 260, 0, 0.9], [0.95, "#e6c9a4", 26, 230, 0, 0.9], [0.9, "#e7a283", 22, 200, 2, 0.8],
-  ...Array(6).fill([1.75, "#141a38", 16, 150, 4, 0.075]), [0.85, "#f0c3a0", 45, 340, 9, 0.42],
+  ...Array(6).fill([1.45, "#141a38", 16, 150, 4, 0.075]), [0.85, "#f0c3a0", 45, 340, 9, 0.42],
 ];
 /* the doors: [which building side, metres along the wall, metres back from the pavement] */
 const DOOR = { home: [1, -1.7, 0, 1], cinema: [-1, 0, 0, 2], studio: [1, 2.2, 0, 4], iba: [-1, 0, 5.2, 5], tribhuj: [1, -2.4, 0, 6], events: [-1, 0, 0, 7], ads: [1, 2.6, 0, 8], bazaar: [-1, 0, 0, 9], tea: [1, 0, -0.6, 10] };
@@ -149,6 +149,8 @@ export class Ride {
       this.scene.add(s.group);
       s.group.visible = false;
       s.i = i;
+      const pr = s.info.probes; // how bright this piece is by itself, so one time of day can melt into the next
+      if (pr?.length) this.mean[i] = [0, 1, 2].map((c) => pr.reduce((m, q) => m + q.a[0][c], 0) / pr.length);
       this.segs[i].ok = s;
       this.r.compileAsync?.(s.group, this.cam, this.scene);
       return s;
@@ -348,10 +350,13 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       const top = 7.5 + 5 * clamp((far - 14) / 40), want = way ? Math.sign(D) * Math.min(top, Math.sqrt(2 * 2.7 * far) * 0.94, far * 1.9) : 0;
       const push = 3.3 * (1 + 0.4 * Math.sin((this.ped ?? 0) * 2)), brake = 5.2;
       const up = Math.abs(want) > Math.abs(this.v ?? 0) && want * (this.v ?? 0) >= 0;
-      this.v = (this.v ?? 0) + clamp((want - (this.v ?? 0)) * 9 * dt, -(up ? push : brake) * dt, (up ? push : brake) * dt);
+// force builds up and dies away, it never switches on
+      const pull = clamp((want - this.v) * 7, -(up ? push : brake), up ? push : brake);
+      this.force = (this.force ?? 0) + clamp(pull - (this.force ?? 0), -17 * dt, 17 * dt);
+      this.v += this.force * dt;
       const i = Math.min(LAST - 1, Math.floor(this.u));
       this.u = clamp(this.u + (this.v * dt) / (S[i + 1] - S[i]), 0, LAST);
-      if (far < 0.004 && Math.abs(this.v) < 0.02) (this.u = this.t), (this.v = 0);
+      if (far < 0.004 && Math.abs(this.v) < 0.02) (this.u = this.t), (this.v = this.force = 0);
     }
     const acc = clamp((this.v - v0) / Math.max(dt, 0.004), -6, 6);
     const u = this.u, s = this.s(u), ds = s - (this.ps ?? s), i = Math.round(u);
@@ -432,8 +437,10 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       if (!g) continue;
       g.group.visible = SPAN[g.i][1] > s - 26 && SPAN[g.i][0] < s + (small ? 85 : 125);
       g.u.mixAB.value.set(1, this.power);
+      const open = g.i === 9 ? 1 - 0.6 * lerp(+(a[4] === 4), +(b[4] === 4), w) : 1; // fields have no houses to shade them: at night that's too bright
       const me = this.mean[g.i], x = this.mean[i], y = this.mean[o] ?? x;
-      if (me && x) g.u.tint.value.set(...[0, 1, 2].map((c) => clamp(lerp(x[c], y[c], w) / me[c], 0.04, 14)));
+      if (me && x) g.u.tint.value.set(...[0, 1, 2].map((c) => clamp(lerp(x[c], y[c], w) / me[c], 0.003, 14) * open));
+      this.life?.S.segT.value[g.i].copy(g.u.tint.value);
       g.u.glow.value = this.power;
       g.u.amb.value.set(0.022, 0.027, 0.048).multiplyScalar(lerp(+(a[4] === 4), +(b[4] === 4), w)); // the glow of the city at night
       const e0 = g.env[this.power > 0.4 ? 2 : 0].texture;
@@ -600,7 +607,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     this.g1.set(Math.sin(this.home[0]) * go + Math.cos(y) * this.lx * m, -this.ly * m * 0.5 + (this.still ? 0 : Math.sin(time * 0.9) * 0.004), -Math.cos(this.home[0]) * go + Math.sin(y) * this.lx * m).add(r.eye);
     this.eye.p.lerp(this.g1, k);
     r.dk = this.still ? d : r.dk + (d - r.dk) * Math.min(1, dt * 2.6);
-    r.step(time, dt);
+    r.step(time, dt, r.dk);
   }
   /* let go of the thing you were looking at once you have turned well away from it */
   loose() {

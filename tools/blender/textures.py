@@ -14,7 +14,7 @@ src = {}; YT = os.path.join(OUT, "../../src/yt")
 for d in (W + "/tex", W + "/art", YT):
     for f in os.listdir(d): src[f] = os.path.join(d, f)
 base = lambda n: re.sub(r"\.\d{3}$", "", n).replace("suit01_ao", "suit01_diffuse").replace("suit03_ao", "suit03_diffuse").replace("suit06_ao", "suit06_diffuse")
-need = {base(n) for n in list(use) + list(rough) if n not in src}; blends = glob.glob(W + "/props/*.blend") + [W + "/out/folk.blend"]; got = {}
+need = {base(n) for n in list(use) + list(rough) if n not in src}; blends = glob.glob(W + "/props/*.blend"); got = {}
 for b in blends:
     with bpy.data.libraries.load(b) as (a, t): t.images = [n for n in a.images if n in need and n not in got]
     for i in t.images:

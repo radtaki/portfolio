@@ -1,6 +1,8 @@
 import { ABOUT, NOW, AS_OF, CHAPTERS, VIDEOS, YT_WORKFLOW, YT_LESSON, TRIBHUJ, EVENTS, COMPETITION, FUNNEL, AD_CAMPAIGN, TRIBHUJ_LESSON, PROJECTS, LINKS, PROFILE } from "./content.js";
 
 /* Everything on the site as text, for people in a hurry */
+const ANIMALS = [["dog by a850366", "0972e51c873e4956a5da30e7668cd5d5"], ["dog by quander", "9abfce885a834399b2c3ccaed51cd474"], ["cat by erinaekasyaharani", "fc6e597a81ce4dc291dcca6a9e6888ba"], ["cow by Kapi777", "cfacf56db7934b6cb7382fd1c3e428f1"], ["crow by alexanders823", "d5a9b0df4da3493688b63ce42c8a83e2"], ["pigeon by FourthGreen", "5884a0f5200c44ceaa7d0399bea577f9"]];
+
 export default function Plain({ onClose }) {
   const a = AD_CAMPAIGN;
   const links = [["Email", LINKS.email && `mailto:${LINKS.email}`], ["YouTube", LINKS.youtube], ["Instagram", LINKS.instagram], ["LinkedIn", LINKS.linkedin], ["Tribhuj on Instagram", TRIBHUJ.instagram]].filter((l) => l[1]);
@@ -36,6 +38,9 @@ export default function Plain({ onClose }) {
         <ul>{NOW.map((n) => <li key={n}>{n}</li>)}</ul>
         <h2>Contact</h2>
         <ul>{links.map(([n, h]) => <li key={n}><a href={h} target="_blank" rel="noreferrer">{n}</a></li>)}</ul>
+        <p className="fine">
+          Animals in the 3D street, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> on Sketchfab, simplified: {ANIMALS.map(([who, id], i) => <span key={id}>{i ? ", " : ""}<a href={`https://sketchfab.com/3d-models/${id}`} target="_blank" rel="noreferrer">{who}</a></span>)}. Movements: <a href="http://mocap.cs.cmu.edu" target="_blank" rel="noreferrer">CMU motion capture</a>. Props and skies: <a href="https://polyhaven.com" target="_blank" rel="noreferrer">Poly Haven</a>.
+        </p>
       </article>
       {onClose && <button className="plain__x" onClick={onClose}>Back to the street</button>}
     </div>

@@ -243,7 +243,7 @@ def tea():
     lathe("tray", [(0, .004), (.2, .004), (.215, .022), (.222, .022), (.205, 0), (0, 0)], st, 48, (-.05, Y - .08, .953)); [cup(-.05 + .115 * cos(a), Y - .08 + .115 * sin(a), .958, k % 3 > 0) for k, a in enumerate((0, 1.05, 2.1, 3.14, 4.2, 5.25))]; cup(-.05, Y - .08, .958)
     lathe("cj", [(0, 0), (.1, 0), (.11, .02), (.11, .2), (.08, .24), (.08, .255), (0, .255)], glassy, 34, (-.62, Y, .953)); lathe("cjb", [(0, .01), (.1, .01), (.102, .17), (0, .19)], plain("spice3", "#caa06a", .95, noise=.05), 20, (-.62, Y, .953)); lathe("cjl", [(0, .29), (.085, .285), (.088, .25), (0, .25)], plain("lid0", "#b3261e", .45), 30, (-.62, Y, .953)); P("croissant", (-.95, Y - .05, .953), 40, scale=1) if 0 else None
     for i in range(9): lathe("bn", [(0, 0), (.035, .004), (.045, .025), (.03, .048), (0, .054)], plain("bun", "#c98a45", .55, coat=.3, noise=.1), 20, (-.98 + (i % 3) * .085, Y - .1 + (i // 3) * .085, .957))
-    P("bananas", (-1.28, Y - .75, 1.78), 30, .32); tube("w", [(-1.28, Y - .75, 2.06), (-1.28, Y - .75, 2.2)], .003, BLACK(), 5)
+    f_ = light("AREA", (0, .5, 2.25), 85, "#ffd9ae", 1.9, (radians(76), 0, 0), .7); f_.visible_camera = False; f_.visible_glossy = False  # the open sky in front of the stall
     for i in range(16): x = -.7 + i * .11; tube("ws", [(x, Y - .86, 2.13), (x, Y - .86, 2.02)], .0012, BLACK(), 4); B("pk", (.085, .012, .16), (x, Y - .86, 1.94 - .02 * (i % 2)), plain(f"pk{i % 4}", ["#c0392b", "#e0a526", "#2b6a4d", "#2d5f96"][i % 4], .3), .003, (0, 0, .1 * (i % 3 - 1)))
     pendant(.15, Y - .15, 1.93, 2.42, "bulb", .1, 60, "#ffb466") ; lathe("bl", [(0, .05), (.018, .045), (.036, .01), (.03, -.025), (0, -.042)], glow("#ffc074", 26), 20, (.15, Y - .15, 1.95))
     board("sign", "tea", 2.5, .7, (0, Y - 1.08, 2.62), 0, (tk, .025, .035)); board("now", "now", .74, .962, (-2.2, 2.1, 1.5), 22, (tk, .022, .03)); [bamboo((-2.2 + q * .3, 2.1 + q * .12 + .03, 0), (-2.2 + q * .3, 2.1 + q * .12 + .03, 1.95), .018) for q in (-1, 1)]; view("now", (-2.2, 2.1, 1.48), 32, .55)
@@ -270,7 +270,7 @@ def camera(eye, look=None, fov=60, pano=False):
 def setup(w, h, spp, ex=0, denoise=True):
     sc = bpy.context.scene; r = sc.render; r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100; cy = sc.cycles; cy.samples = spp; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .04; cy.adaptive_min_samples = min(spp, 12); cy.max_bounces = 7; cy.diffuse_bounces = 4; cy.glossy_bounces = 3; cy.transparent_max_bounces = 40; cy.sample_clamp_indirect = 6; cy.caustics_reflective = cy.caustics_refractive = False; cy.blur_glossy = 1
     cy.use_denoising = denoise; cy.denoiser = "OPENIMAGEDENOISE"; cy.denoising_input_passes = "RGB_ALBEDO_NORMAL"; cy.denoising_prefilter = "ACCURATE"; cy.use_auto_tile = True; cy.tile_size = 2048; sc.view_settings.view_transform = "AgX"; sc.view_settings.look = "AgX - Medium High Contrast"; sc.view_settings.exposure = ex; r.use_persistent_data = True; return sc
-EXPO = dict(home=.2, cinema=2.0, studio=1.3, iba=.35, tribhuj=.55, events=.1, ads=.25, bazaar=.1, tea=.25)
+EXPO = dict(home=.2, cinema=2.0, studio=1.3, iba=.35, tribhuj=.55, events=.1, ads=.25, bazaar=.1, tea=.4)
 if __name__ == "__main__":
     import time; t0 = time.time(); n = sys.argv[1]; reset(); eye = globals()[n](); settle(); print("## built", n, round(time.time() - t0, 1), sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH" and not o.hide_render), flush=True)
     if "--look" in sys.argv:

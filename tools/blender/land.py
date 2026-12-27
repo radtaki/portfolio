@@ -35,12 +35,12 @@ def tree(p, x, y, h, seed, z=0, dense=1.4):
     br(o0, V((0, 0, 1)), h * .36, h * .028, 0); o = mesh("leaves", vs, fs, lv[0], p, [(0, 0)] * len(vs), smooth=False); o.data.materials.append(lv[1]); o.data.materials.append(lv[2]); o.data.polygons.foreach_set("material_index", mi); return o
 def front(p, w, h, dx, dw, dh, wall, win=None):
     """solid ground-floor wall with a doorway"""
-    a0, a1 = -w / 2, dx - dw / 2 - .12; b0, b1 = dx + dw / 2 + .12, w / 2
+    H1 = dh + .3; a0, a1 = -w / 2, dx - dw / 2 - .12; b0, b1 = dx + dw / 2 + .12, w / 2
     for a, b in ((a0, a1), (b0, b1)):
         if win and a < win[0] < b:
             x, z, ww, hh = win
-            for l, r_, z0, z1 in ((a, x - ww / 2, 0, h), (x + ww / 2, b, 0, h), (x - ww / 2, x + ww / 2, 0, z - hh / 2), (x - ww / 2, x + ww / 2, z + hh / 2, h)): box("pier", (r_ - l, .3, z1 - z0), ((l + r_) / 2, .15, (z0 + z1) / 2), wall, 0, parent=p)
-        else: box("pier", (b - a, .3, h), ((a + b) / 2, .15, h / 2), wall, .012, 1, parent=p)
+            for l, r_, z0, z1 in ((a, x - ww / 2, 0, H1), (x + ww / 2, b, 0, H1), (x - ww / 2, x + ww / 2, 0, z - hh / 2), (x - ww / 2, x + ww / 2, z + hh / 2, H1)): box("pier", (r_ - l, .3, z1 - z0), ((l + r_) / 2, .15, (z0 + z1) / 2), wall, 0, parent=p)
+        else: box("pier", (b - a, .3, H1), ((a + b) / 2, .15, H1 / 2), wall, .012, 1, parent=p)
     box("lintel", (w, .3, h - dh - .3), (0, .15, (h + dh + .3) / 2), wall, .012, 1, parent=p); box("step", (dw + 1.2, .9, .17), (dx, -.3, .085), K("conc"), .03, 2, parent=p)
 def poster(p, art, w, h, x, y, z, rot=(0, 0, 0), frame="gold", glow=.35, name=None, path=None):
     e = empty("poster", (x, y, z), p); e.rotation_euler = rot; f = K(frame); t = .07
@@ -146,7 +146,6 @@ def teastall(p, y=0, inside=False):
     for i in range(6): glass(e, -1.05 + (i % 3) * .11, .0 + (i // 3) * .12, .95)
     for i in range(3): lathe("jar", [(0, 0), (.08, 0), (.085, .02), (.085, .17), (.06, .2), (.062, .21), (.062, .24), (0, .24)], goodm([1, 5, 11][i]), 16, (.75 + i * .2, .1, .95), parent=e)
     tube("w", [(0, .1, 2.6), (0, .1, 2.12)], .005, K("wire"), 5, parent=e); lathe("bulbd", [(0, .1), (.02, .08), (.05, .02), (.045, -.03), (0, -.055)], K("warm"), 14, (0, .1, 2.02), parent=e); lamp(e, (0, .05, 1.95), 65, "#ffb867", .06)
-    prop("bananas", (-1.45, -.1, 1.75), 0, parent=e, height=.28)
     for s in (1,): box("bench", (2.6, .32, .05), (0, -1.0, .45), wd, .015, 2, parent=e); [box("benchl", (.06, .3, .43), (x, -1.0, .215), wd, .01, 1, parent=e) for x in (-1.1, 1.1)]
     folk("folk0", e, .15, .85, 0, 0); return e
 def glass(p, x, y, z):

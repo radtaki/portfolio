@@ -136,8 +136,8 @@ export async function loadRoom(k, r) {
     steam([0.86, 1.3, -2.62], 0.14, 9, 0.55); steam([-0.12, 0.6, -0.72], 0.05, 6, 0.26); steam([0.1, 0.6, -0.86], 0.05, 6, 0.26);
     await seller(out, live, scene).catch((e) => console.error(e));
   }
-  if (k === "events") steam([0, -9, 0], 0.01, 1, 0);
-  out.step = (t, dt) => {
+  out.step = (t, dt, dk = 0) => {
+    out.dk = dk;
     skin.material.uniforms.m.value = out.dk;
     skin.material.uniforms.f.value = 0.94 + 0.04 * Math.sin(t * 9.1) * Math.sin(t * 5.3) + 0.02 * Math.sin(t * 23);
     for (const b of boards) (b.visible = out.dk < 0.98), (b.material.uniforms.o.value = 1 - out.dk);
@@ -154,7 +154,7 @@ export async function loadRoom(k, r) {
 async function seller(room, live, scene) {
   const L = await lib(), S = shared(), d = S.probes.value.image.data, half = THREE.DataUtils.toHalfFloat;
   // the light where he stands: warm from the bulb above, morning from the front
-  const sh = [[1.15, 0.86, 0.6], [0.3, 0.21, 0.12], [0.5, 0.4, 0.3], [0.1, 0.07, 0.04]];
+  const sh = [[2.5, 2.0, 1.5], [0.7, 0.5, 0.3], [1.1, 0.95, 0.75], [0.25, 0.18, 0.1]];
   for (let k = 0; k < 4; k++) for (let x = 0; x < 83; x++) for (let c = 0; c < 3; c++) d[(k * 83 + x) * 4 + c] = half(sh[k][c]);
   S.probes.value.needsUpdate = true;
   const [m] = await person(L, "seller", S, scene, 1, [0], false), c = L.clips.tea;
@@ -168,7 +168,7 @@ async function seller(room, live, scene) {
   room.seller = m;
   live.push((t) => {
     m.begin();
-    m.add([0.12, 0, -3.12, PI], [c[0], (t * c[2]) % c[1], 0, 1], [1, 1, 1, 1], [1, 1, 1, 1]);
+    m.add([0.12, 0, -3.12, 0], [c[0], (t * c[2]) % c[1], 0, 1], [1, 1, 1, 1], [1, 1, 1, 1]);
     m.end();
   });
 }

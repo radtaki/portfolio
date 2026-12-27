@@ -16,9 +16,9 @@ def blob(name, prof, cols, rough=.45, seg=9):
 def ball(r, sq=1.0, n=5): return [(0, -r * sq)] + [(r * sin(pi * i / n), -r * sq * cos(pi * i / n)) for i in range(1, n)] + [(0, r * sq)]
 FRUIT = dict(mango=(ball(.045, 1.25), ["#e8a01e", "#d9b32a", "#c9762a"]), orange=(ball(.04), ["#e8791a", "#ea8b22", "#dd6a14"]), apple=(ball(.04, .92), ["#a81e22", "#bf3a26", "#8e1a1e"]), guava=(ball(.04, 1.1), ["#9fbf4a", "#b5c95e", "#89a93e"]), lychee=(ball(.02), ["#b3324a", "#c4485a"]), lime=(ball(.024, 1.15), ["#6f9c2c", "#89b03a"]),
              tomato=(ball(.034, .85), ["#c62f1f", "#d64a2a", "#b3261a"]), onion=(ball(.032, .95), ["#9c4a62", "#b06478", "#84384e"]), potato=(ball(.036, 1.2), ["#b08a5a", "#a07c4e", "#bd9a6a"]), brinjal=([(0, 0), (.02, .004), (.032, .04), (.03, .09), (.018, .15), (.012, .165), (0, .17)], ["#3c1c3e", "#4a2350"]), chilli=([(0, 0), (.006, .008), (.007, .04), (.003, .075), (0, .08)], ["#3f8a2a", "#549a34", "#c02a1c"]), carrot=([(0, 0), (.008, .02), (.018, .11), (.02, .14), (0, .15)], ["#e0701e", "#d9621a"]),
-             gourd=([(0, 0), (.04, .01), (.06, .08), (.055, .2), (.035, .3), (.02, .34), (0, .35)], ["#8fb35a", "#a3c06a"]), cauli=(ball(.075, .7, 7), ["#ece6cf", "#e2dabc"]), pumpkin=(ball(.13, .7, 8), ["#c9762a", "#b5682a"]), puri=(ball(.026, .85), ["#d9a04a", "#c98a36", "#e2b05e"]), marigold=(ball(.022, .8, 4), ["#f08c12", "#f6b01e", "#e87410"]), rose=(ball(.02, .9, 4), ["#b0122c", "#c4203a", "#8f0f26"]), white=(ball(.014, 1, 4), ["#f4efe2", "#e9e4cf"]))
+             gourd=([(0, 0), (.04, .01), (.06, .08), (.055, .2), (.035, .3), (.02, .34), (0, .35)], ["#8fb35a", "#a3c06a"]), cauli=(ball(.075, .7, 7), ["#ece6cf", "#e2dabc"]), pumpkin=(ball(.13, .7, 8), ["#c9762a", "#b5682a"]), puri=(ball(.026, .85), ["#d9a04a", "#c98a36", "#e2b05e"]), marigold=(ball(.022, .8, 3), ["#f08c12", "#f6b01e", "#e87410"]), rose=(ball(.02, .9, 3), ["#b0122c", "#c4203a", "#8f0f26"]), white=(ball(.014, 1, 3), ["#f4efe2", "#e9e4cf"]))
 def item(kind, p, loc, r, rot=None, s=1.0):
-    pr, co = FRUIT[kind]; ms = blob(kind, pr, co, .35 if kind in ("tomato", "apple", "brinjal", "lime", "chilli") else .6, 10 if kind in ("pumpkin", "cauli", "gourd") else 7); o = bpy.data.objects.new("it", r.choice(ms)); link(o, p, smooth=False); o.location = loc; o.rotation_euler = rot or (r.uniform(-.7, .7), r.uniform(-.7, .7), r.uniform(0, 6.3)); q = s * r.uniform(.88, 1.12); o.scale = (q, q, q); return o
+    pr, co = FRUIT[kind]; ms = blob(kind, pr, co, .35 if kind in ("tomato", "apple", "brinjal", "lime", "chilli") else .6, 10 if kind in ("pumpkin", "cauli", "gourd") else 5 if kind == "chilli" else 6); o = bpy.data.objects.new("it", r.choice(ms)); link(o, p, smooth=False); o.location = loc; o.rotation_euler = rot or (r.uniform(-.7, .7), r.uniform(-.7, .7), r.uniform(0, 6.3)); q = s * r.uniform(.88, 1.12); o.scale = (q, q, q); return o
 def heap(kind, p, x, y, z, R, H, r, d=None, sq=1.0):
     """a mound: only what shows is made"""
     size = d or FRUIT[kind][0][len(FRUIT[kind][0]) // 2][0] * 2.05; long = kind in ("brinjal", "chilli", "carrot", "gourd"); rings = max(2, int(R / size) + 1)
@@ -119,13 +119,13 @@ def cloth(p, r, k):
         while x < 1.0:
             if yy < -1 and -.62 < x < .3: x = .3; continue  # leave a gap to look in
             w = r.uniform(.17, .24); c = r.randrange(8); L = r.uniform(.95, 1.3) if yy > -1 else r.uniform(.8, 1.05); f0 = r.random() * 6; x0 = x
-            o = grid("saree", lambda u, v: (x0 + w * u + .01 * sin(v * 5 + f0), yy + (.03 * sin(u * 17 + f0) * (.3 + v * .7)) - .02 * sin(pi * v), zz + .012 - L * v), 14, 12, m, p); uv = o.data.uv_layers[0].data
+            o = grid("saree", lambda u, v: (x0 + w * (1 - u) + .01 * sin(v * 5 + f0), yy + (.03 * sin(u * 17 + f0) * (.3 + v * .7)) - .02 * sin(pi * v), zz + .012 - L * v), 14, 12, m, p); uv = o.data.uv_layers[0].data
             for q in uv: q.uv = ((c + .06 + .88 * (q.uv[0] % 1.0001)) / 8, q.uv[1])
             x += w + .015
     box("lm", (2.1, .5, .05), (0, -.85, Z + .62), K("wood"), .01, 1, parent=p); [box("leg", (.05, .44, .6), (x, -.85, Z + .31), K("wood"), .008, 1, parent=p) for x in (-.95, .95)]
     for i in range(7):
         n = r.randrange(5, 9)
-        for q in range(n): o = box("fold", (.25, .36, .032), (-.88 + i * .29 + r.uniform(-.008, .008), -.85 + r.uniform(-.01, .01), Z + .665 + q * .034), m, .012, 2, parent=p); c = r.randrange(8); [setattr(e, "uv", ((c + .08 + .84 * (e.uv[0] % 1.0001)) / 8, e.uv[1] * .3)) for e in o.data.uv_layers[0].data]
+        for q in range(n): o = box("fold", (.25, .36, .032), (-.88 + i * .29 + r.uniform(-.008, .008), -.85 + r.uniform(-.01, .01), Z + .665 + q * .034), m, .01, 1, parent=p); c = r.randrange(8); [setattr(e, "uv", ((c + .08 + .84 * (e.uv[0] % 1.0001)) / 8, e.uv[1] * .3)) for e in o.data.uv_layers[0].data]
     bulb(p, .1, -.9, 2.0)
 def fish(p, r, k):
     m = K("wood"); y = -1.0; ice = mat("ice", "#cfe0e6", .25); sil = [mat("fishA", "#9aa6ad", .22, .35), mat("fishB", "#7c8a86", .25, .3), mat("fishC", "#b58a76", .3, .2)]; box("lm", (1.9, .72, .05), (0, y, Z + .52), m, .012, 1, rot=(.16, 0, 0), parent=p); [box("leg", (.06, .06, .52), (x, y + s * .28, Z + .25 + .04 * s), m, .008, 1, parent=p) for x in (-.85, .85) for s in (-1, 1)]; o = box("lm", (1.8, .64, .05), (0, y, Z + .565), ice, .02, 2, rot=(.16, 0, 0), parent=p)

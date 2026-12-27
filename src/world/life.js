@@ -81,11 +81,12 @@ function unpack(j) {
 
 /* ---- how they are drawn ---- */
 const LIGHT = `
-uniform sampler2D probes;uniform float power,pn;uniform vec3 sunc,sund;
+uniform sampler2D probes;uniform float power,pn;uniform vec3 sunc,sund;uniform vec3 segT[10];uniform float segE[10];
 varying vec3 vE,vS,vR;varying float vFade;
 void lightAt(float s,vec3 n,vec3 r){
  float u=(clamp((s+16.)/4.,0.,pn-1.)+.5)/pn;
- #define PR(k) (texture2D(probes,vec2(u,(k+.5)/20.)).rgb+texture2D(probes,vec2(u,(k+9.5)/20.)).rgb*power)
+ vec3 T=segT[9];for(int i=9;i>=0;i--)if(s<segE[i])T=segT[i];
+ #define PR(k) (texture2D(probes,vec2(u,(k+.5)/20.)).rgb*T+texture2D(probes,vec2(u,(k+9.5)/20.)).rgb*power)
  vec3 c0=PR(0.),c1=PR(1.),c2=PR(2.),c3=PR(3.),c6=PR(6.);
  vE=max(vec3(.0),c0*.886227+2.*.511664*(c1*n.y+c2*n.z+c3*n.x)+c6*(.743125*n.z*n.z-.247708));
  vR=max(vec3(.0),c0*.282095+.488603*(c1*r.y+c2*r.z+c3*r.x));
@@ -220,7 +221,8 @@ const uvs = (a, k) => Float32Array.from(a, (x) => x / k);
 export const lib = () => (lib.p ??= file("life.json").then((r) => r.json()).then(unpack));
 export function shared() {
   const probes = tex(new Uint16Array(83 * 20 * 4), 83, 20, THREE.HalfFloatType);
-  return { probes: { value: probes }, pn: { value: 83 }, power: { value: 1 }, sunc: { value: new THREE.Color(1, 1, 1) }, sund: { value: new THREE.Vector3(0.3, 1, 0.3) } };
+  return { probes: { value: probes }, pn: { value: 83 }, power: { value: 1 }, sunc: { value: new THREE.Color(1, 1, 1) }, sund: { value: new THREE.Vector3(0.3, 1, 0.3) },
+    segT: { value: Array.from({ length: 10 }, () => new THREE.Vector3(1, 1, 1)) }, segE: { value: [19, 49, 80, 120, 151, 181, 215, 245, 282, 999] } };
 }
 export async function person(L, name, S, scene, max, lods = [0, 1], shadow = true) {
   const p = L.people[name], map = await picture(`life_${name}.webp`, { srgb: true, max: small ? 512 : 1024 });

@@ -45,7 +45,7 @@ def village():  # the edge of town: field, trees
         s, q = 304 + k * 3.4 + rnd.random() * 2, (1 if k % 2 else -1) * (rnd.uniform(6.5, 9) if k < 20 else rnd.uniform(12, 30))
         if abs(s - 300) < 7 and q > 0: q += 5
         P_ = at(s, q, -.05); h_ = rnd.uniform(5, 9)
-        if k % 2 == 0 or k > 19: tree(None, P_.x, P_.y, h_, k, P_.z)
+        if k % 2 == 0 or k > 19: tree(None, P_.x, P_.y, h_, k, P_.z, dense=2.6 if k < 8 else 1.2)
         prop("shrub_01", at(s + 1, q * .85, 0), rnd.uniform(0, 360), height=rnd.uniform(.6, 1.2))
 own(310, village)
 def back():  # end wall behind the start, so there's no empty view back
