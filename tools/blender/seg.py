@@ -32,11 +32,12 @@ for s in range(-17, 300, 17):
 for s in [*range(-10, 181, 9), *range(184, 214, 5), *range(217, 296, 9)]: own(s, lambda: fairy(s, random.Random(s), z=5.9 + (s * 7 % 10) * .05))
 for k, (s, q, kind) in enumerate(market.plan()): own(s, lambda: stalls.stall(s, q, kind, k))
 own((a + b) / 2, lambda: litter(a, min(b, 300)))
+BANNERS = [(185, 0), (191, 0), (201.6, .5), (206, .2), (211, 0)]  # (along the street, sideways): the third one hangs clear of the hall's gate
 def banner(k):
-    s = 185 + k * 6; grid("banner", lambda u, v: tuple(at(s + .25 * sin(pi * u) * (1 - v), -2.6 + 5.2 * u, 4.35 + 1.62 * v - .22 * sin(pi * u) * (1 - .3 * v) + .02 * sin(u * 30))), 30, 8, mat(f"art_cloth{k}", rough=.85, art=A(f"cloth{k}"), emit="art", power=.3))
+    s, y0 = BANNERS[k]; grid("banner", lambda u, v: tuple(at(s + .25 * sin(pi * u) * (1 - v), y0 - 2.6 + 5.2 * u, 4.35 + 1.62 * v - .22 * sin(pi * u) * (1 - .3 * v) + .02 * sin(u * 30))), 30, 8, mat(f"art_cloth{k}", rough=.85, art=A(f"cloth{k}"), emit="art", power=.3))
     for q in (-1, 1): tube("w", [at(s, q * 2.6, 5.95), at(s, q * PW, 6.6)], .01, K("wire"), 4)
     lamp(None, at(s - 1.6, 0, 5.6), 90, "#ffdcae", .3)
-for k in range(5): own(185 + k * 6, lambda: banner(k))
+for k in range(5): own(BANNERS[k][0], lambda: banner(k))
 def village():  # the edge of town: field, trees
     rnd = random.Random(49); gr = mat("field", tex="brown_mud", tint="#8fa25a", scale=.12)
     for q, w_ in ((-1, 60), (1, 60)): mesh("lm", [at(296, q * 5.2, .05), at(296, q * w_, -.4), at(400, q * w_, -.4), at(400, q * 5.2, .05)], [(0, 1, 2, 3) if q < 0 else (3, 2, 1, 0)], gr, uvs=[(0, 0), (w_, 0), (w_, 104), (0, 104)])

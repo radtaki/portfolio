@@ -254,6 +254,10 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
         this.fx = new EffectComposer(this.r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true }));
         this.fx.addPass((this.rp = new RenderPass(this.scene, this.cam)));
         this.fx.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.28, 0.6, 1)));
+        // a single glint must not fog half the picture
+        const hp = this.bloom.materialHighPassFilter;
+        hp.fragmentShader = hp.fragmentShader.replace(/(vec4 texel = texture2D\( tDiffuse, vUv \);)/, "$1\n texel = vec4(min(max(texel.rgb, 0.), vec3(6.)), 1.);");
+        hp.needsUpdate = true;
         this.fx.addPass((this.last_ = lastPass()));
       }
       this.fx.setPixelRatio(this.r.getPixelRatio());
