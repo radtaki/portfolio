@@ -384,7 +384,7 @@ export class Life {
     if (fade < 0.02) return;
     const c = this.L.clips[clip], m = this.many[o.k];
     if (!m || !this.seen(x, z, d)) return;
-    this.put(m[d < 13 ? 0 : 1], s, side, yaw, 0, c[0], ((fr % c[1]) + c[1]) % c[1], o, fade, y);
+    this.put(m[d < 8.5 ? 0 : 1], s, side, yaw, 0, c[0], ((fr % c[1]) + c[1]) % c[1], o, fade, y);
     if (y == null) this.blob.add([x, this.ground(side) + 0.008, z, yaw], [0.66, 0.6, 0, 0], [0, 0, 0, 0.36 * fade], [0, 0, 0, 0]);
     // and a small dark one under each foot, gone while it is in the air
     if (y == null && d < 22) {
@@ -515,7 +515,7 @@ export class Life {
   /* somebody sitting on something that moves */
   rider(k, look, x, z, yaw, fwd, sd, clip, fr, s, fade, y, d) {
     const m = this.many[k] ?? this.many[this.kinds[0]], c = this.L.clips[clip], sn = Math.sin(yaw), cs = Math.cos(yaw);
-    m[d < 13 ? 0 : 1].add([x - 0 + sn * -fwd * -1 + cs * sd, y, z + cs * fwd - sn * sd, yaw], [c[0], ((fr % c[1]) + c[1]) % c[1], s, 1], [...look.a, fade], [...look.b, look.sk]);
+    m[d < 8.5 ? 0 : 1].add([x - 0 + sn * -fwd * -1 + cs * sd, y, z + cs * fwd - sn * sd, yaw], [c[0], ((fr % c[1]) + c[1]) % c[1], s, 1], [...look.a, fade], [...look.b, look.sk]);
   }
   get hard() { return this._hard ?? []; }
   set hard(v) { this._hard = v; }
