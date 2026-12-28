@@ -22,7 +22,12 @@ def squeeze(src, dst):
             if an == "uv": s = float(np.abs(a).max()) / 32767 or 1; p["us"] = s; a = np.round(a / s); ty = "int16"
             if an == "normal": a = np.round(a / 127 * 63)
             if an.startswith("lt"): a = np.round(a / 255 * 127)
-            k, b = planes(a[:, :keep]); off.append(len(out)); ks.append(k); out += b; A.append([an, ty, keep]); rep[an] = rep.get(an, 0) + len(zlib.compress(b, 9))
+            a = a[:, :keep].astype(np.int64)
+            if "/seg" in src:  # the street is the heaviest download, so it is packed harder: light as brightness + tint, directions as two numbers, places to 1.5 mm
+                if an == "position": a = a // 2; ty = "half"
+                if an.startswith("lt"): g = np.round(a[:, 1] / 2); a = np.stack([g, np.round((a[:, 0] - g * 2) / 4), np.round((a[:, 2] - g * 2) / 4)], 1); ty = "tint"
+                if an == "normal": v = a / np.maximum(np.abs(a).sum(1, keepdims=True), 1); a = np.round(np.where(v[:, 2:] < 0, (1 - np.abs(v[:, 1::-1])) * np.where(v[:, :2] >= 0, 1, -1), v[:, :2]) * 63); ty = "oct"; keep = 2
+            k, b = planes(a); off.append(len(out)); ks.append(k); out += b; A.append([an, ty, keep]); rep[an] = rep.get(an, 0) + len(zlib.compress(b, 9))
         if name == "env": p["off"] = off; continue
         ix = np.frombuffer(raw, T[p["it"]], p["i"], p["off"][len(p["a"])]).reshape(-1, 1)
         if "/seg" in src: ix = clear_signs(p, ix, np.frombuffer(raw, np.uint16, p["n"] * 4, p["off"][0]).reshape(-1, 4)[:, 1] / 65535 * p["q"] + p["o"][1]); p["i"] = len(ix)

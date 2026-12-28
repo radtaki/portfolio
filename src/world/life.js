@@ -31,7 +31,7 @@ async function open(j) {
   const nb = 22, par = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 0, 10, 11, 12, 3, 14, 15, 16, 0, 18, 19, 20], f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
   const half = (x) => { f32[0] = x; const u = u32[0], s = (u >>> 16) & 0x8000, e = ((u >>> 23) & 255) - 112, m = (u >>> 13) & 0x3ff; return e <= 0 ? s : e > 30 ? s | 0x7bff : s | (e << 10) | m; };
   for (const n in j.people) {
-    const { H } = j.people[n], sc = H[0][1] / j.ref, tex = new Uint16Array(j.rows * nb * 3 * 4), P = new Float32Array(nb * 3), R = new Float32Array(nb * 9), hands = new Float32Array(j.rows * 9);
+    const { H } = j.people[n], sc = H[0][1] / j.ref, tex = new Uint16Array(j.rows * nb * 3 * 4), P = new Float32Array(nb * 3), R = new Float32Array(nb * 9), hands = new Float32Array(j.rows * 9), feet = new Float32Array(j.rows * 8);
     for (let r = 0; r < j.rows; r++) {
       for (let i = 0; i < nb; i++) {
         const q = (r * nb + i) * 4;
@@ -48,10 +48,13 @@ async function open(j) {
         }
       }
       for (let a = 0; a < 3; a++) (hands[r * 9 + a] = P[9 * 3 + a]), (hands[r * 9 + 3 + a] = P[17 * 3 + a]), (hands[r * 9 + 6 + a] = P[5 * 3 + a]);
+      // where each foot is, how far it is off the ground and which way it points
+      [12, 20].forEach((f, k) => { const b = f + 1, o = r * 8 + k * 4; feet[o] = (P[f * 3] + P[b * 3]) / 2; feet[o + 1] = (P[f * 3 + 1] + P[b * 3 + 1] - H[f][1] - H[b][1]) / 2; feet[o + 2] = (P[f * 3 + 2] + P[b * 3 + 2]) / 2; feet[o + 3] = Math.atan2(P[b * 3] - P[f * 3], P[b * 3 + 2] - P[f * 3 + 2]); });
     }
     j.people[n].bones = tex;
     j.people[n].hands = hands;
-    move.push(tex.buffer, hands.buffer);
+    j.people[n].feet = feet;
+    move.push(tex.buffer, hands.buffer, feet.buffer);
   }
   for (const n in j.animals) {
     const a = j.animals[n], w = a.n, h = a.f + 1, P = new Uint16Array(w * h * 4), N = new Uint8Array(w * h * 4);
@@ -83,6 +86,9 @@ function unpack(j) {
 const LIGHT = `
 uniform sampler2D probes;uniform float power,pn;uniform vec3 sunc,sund;uniform vec3 segT[10];uniform float segE[10];
 varying vec3 vE,vS,vR;varying float vFade;
+#ifdef SKIN
+varying vec3 vC1,vC2,vC3;
+#endif
 void lightAt(float s,vec3 n,vec3 r){
  float u=(clamp((s+16.)/4.,0.,pn-1.)+.5)/pn;
  vec3 T=segT[9];for(int i=9;i>=0;i--)if(s<segE[i])T=segT[i];
@@ -91,31 +97,58 @@ void lightAt(float s,vec3 n,vec3 r){
  vE=max(vec3(.0),c0*.886227+2.*.511664*(c1*n.y+c2*n.z+c3*n.x)+c6*(.743125*n.z*n.z-.247708));
  vR=max(vec3(.0),c0*.282095+.488603*(c1*r.y+c2*r.z+c3*r.x));
  vS=sunc*texture2D(probes,vec2(u,18.5/20.)).r;
+ #ifdef SKIN
+ vC1=c1;vC2=c2;vC3=c3;
+ #endif
 }`;
 const NOISE = "float dith(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}";
 const FRAG = `
 uniform sampler2D map;uniform vec3 sund;uniform float shine;
 varying vec2 vUv;varying vec3 vN,vV,vE,vS,vR,vTint;varying float vFade,vAo,vM;
+#ifdef SKIN
+uniform sampler2D nmap;varying vec3 vC1,vC2,vC3;varying mat3 vT;varying float vK;
+#endif
 #include <common>
 #include <fog_pars_fragment>
 ${NOISE}
 void main(){
  if(vFade<.99&&dith(gl_FragCoord.xy)>vFade)discard;
- vec3 n=normalize(vN);vec3 v=normalize(vV);
+ vec3 n=normalize(vN);vec3 v=normalize(vV);vec4 px=texture2D(map,vUv);vec3 E=vE;
+ #ifdef SKIN
+ bool hair=vK>3.5&&vK<4.5,eye=vK>4.5,skin=vK<.5;
+ if(hair&&px.a<.36)discard;
+ vec3 t=texture2D(nmap,vUv).rgb;
+ // folds, creases and the shape of the face, kept in a picture
+ if(dot(t,t)>.06)n=normalize(vT*(t*2.-1.));
+ vec3 dn=n-normalize(vN);E=max(E*.45,E+1.023*1.5*(vC1*dn.y+vC2*dn.z+vC3*dn.x));
+ #endif
  #ifdef TWO
  if(!gl_FrontFacing)n=-n;
  #endif
- vec3 a=texture2D(map,vUv).rgb*vTint;float nl=dot(n,sund),nv=max(dot(n,v),0.);
+ vec3 a=px.rgb*vTint;float nl=dot(n,sund),nv=max(dot(n,v),0.);
  float ao=vAo*vAo*.75+vAo*.25;
  #ifdef CLOTH
  float d=max(0.,(nl+.12)/1.12);
  #else
  float d=max(0.,nl);
  #endif
- vec3 c=a*.3183*(vE*ao+vS*d*mix(1.,ao,.5));
+ vec3 dd=vec3(d);
+ #ifdef SKIN
+ if(hair)a*=.42;
+ // light goes a little way round a cheek, and comes out redder
+ if(skin)dd=mix(dd,clamp((nl+vec3(.42,.2,.13))/vec3(1.42,1.2,1.13),0.,1.),.8);
+ #endif
+ vec3 c=a*.3183*(E*ao+vS*dd*mix(1.,ao,.5));
  vec3 h=normalize(sund+v);float sp=pow(max(dot(n,h),0.),mix(18.,90.,vM));
  float fr=pow(1.-nv,5.);
  c+=(vR*ao*mix(.02+.10*fr,.05+.55*fr,vM)*mix(1.,1.6,vM)+vS*sp*max(nl,0.)*mix(.016,.35,vM))*shine;
+ #ifdef SKIN
+ float s0=max(nl,0.);
+ if(skin)c+=(vS*s0*pow(max(dot(n,h),0.),26.)*.05+vR*ao*(.012+.05*fr))*shine;
+ else if(eye)c+=(vS*s0*pow(max(dot(n,h),0.),220.)*1.6+vR*.05)*shine;
+ else if(hair)c+=(vS*pow(max(0.,1.-abs(dot(n,h)-.86)*5.),2.)*s0*.02+vR*ao*.009)*vec3(1.,.93,.86)*shine;
+ else c+=a*E*ao*fr*.16;
+ #endif
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -127,7 +160,7 @@ const KIND = {
     head: `uniform sampler2D bones;uniform vec2 bs;attribute vec4 bi,bw;attribute vec2 ex;
 mat4 bone(float i,float v){float x=i*3.;vec4 a=texture2D(bones,vec2((x+.5)/bs.x,v)),b=texture2D(bones,vec2((x+1.5)/bs.x,v)),c=texture2D(bones,vec2((x+2.5)/bs.x,v));return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`,
     body: `float fv=(iB.x+iB.y+.5)/bs.y;mat4 k=bone(bi.x,fv)*bw.x+bone(bi.y,fv)*bw.y+bone(bi.z,fv)*bw.z+bone(bi.w,fv)*bw.w;p=(k*vec4(p,1.)).xyz;n=mat3(k)*n;`,
-    tint: "vTint=ex.x<.5?mix(vec3(1.),vec3(iD.w),.8):ex.x<1.5?iC.rgb:ex.x<2.5?iD.rgb:vec3(1.1,.34,.3);vAo=ex.y/255.;vM=0.;",
+    tint: "vTint=ex.x<.5?mix(vec3(1.),vec3(iD.w),.8)*1.28:ex.x<1.5?iC.rgb:ex.x<2.5?iD.rgb:ex.x<3.5?vec3(1.1,.34,.3):vec3(1.);vAo=max(ex.y/255.,.34);vM=0.;\n#ifdef SKIN\nvK=ex.x;float yc=cos(iA.w),ys=sin(iA.w);vT=mat3(yc,0.,-ys,0.,1.,0.,ys,0.,yc)*mat3(k);\n#endif\n",
   },
   animal: {
     head: "uniform sampler2D vp,vn;uniform vec2 bs;",
@@ -146,8 +179,8 @@ function materials(kind, u, shared, opt = {}) {
   const K = KIND[kind];
   const uniforms = { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...shared, ...u, shine: { value: 1 } };
   const m = new THREE.ShaderMaterial({
-    fog: true, uniforms, side: opt.two ? THREE.DoubleSide : THREE.FrontSide, defines: { ...(opt.two && { TWO: 1 }), ...(kind !== "car" && { CLOTH: 1 }) },
-    vertexShader: `${K.head}\n${PLACE}\nvarying vec2 vUv;varying vec3 vN,vV,vTint;varying float vAo,vM;\n#include <common>\n#include <fog_pars_vertex>\n${LIGHT}
+    fog: true, uniforms, side: opt.two ? THREE.DoubleSide : THREE.FrontSide, defines: { ...(opt.two && { TWO: 1 }), ...(kind !== "car" && { CLOTH: 1 }), ...(kind === "person" && { SKIN: 1 }) },
+    vertexShader: `${K.head}\n${PLACE}\nvarying vec2 vUv;varying vec3 vN,vV,vTint;varying float vAo,vM;\n#ifdef SKIN\nvarying mat3 vT;varying float vK;\n#endif\n#include <common>\n#include <fog_pars_vertex>\n${LIGHT}
 void main(){vec3 p=position,n=normal;vUv=uv;${K.body}${K.tint}vFade=iC.w;
 p=put(p,iB.w);n=normalize(put(n,1.));vec3 w=p+iA.xyz;vN=n;vV=cameraPosition-w;lightAt(iB.z,n,reflect(-normalize(vV),n));
 vec4 mvPosition=viewMatrix*vec4(w,1.);gl_Position=projectionMatrix*mvPosition;
@@ -159,10 +192,10 @@ vec4 mvPosition=viewMatrix*vec4(w,1.);gl_Position=projectionMatrix*mvPosition;
   const sh = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { ...shared, ...u }, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp,
-    vertexShader: `${K.head}\n${PLACE}\nuniform sampler2D probes;uniform float pn;uniform vec3 sund,sunc;varying float vK;
-void main(){vec3 p=position,n=normal;${K.body}p=put(p,iB.w);vec3 w=p+iA.xyz;float g=iD.x<-1.?-iD.x-2.:iA.y;float h=max(0.,w.y-g);w.xz-=sund.xz/max(sund.y,.25)*h;w.y=g+.012;
+    vertexShader: `${K.head}\n${PLACE}\nuniform sampler2D probes;uniform float pn;uniform vec3 sund,sunc;varying float vK,vH;
+void main(){vec3 p=position,n=normal;${K.body}p=put(p,iB.w);vec3 w=p+iA.xyz;float g=iD.x<-1.?-iD.x-2.:iA.y;float h=max(0.,w.y-g);w.xz-=sund.xz/max(sund.y,.25)*h;w.y=g+.012;vH=h;
 vK=texture2D(probes,vec2((clamp((iB.z+16.)/4.,0.,pn-1.)+.5)/pn,18.5/20.)).r*iC.w*smoothstep(.2,1.,max(sunc.r,sunc.g))*(1.-smoothstep(30.,60.,distance(w,cameraPosition)));gl_Position=vK<.02?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.);}`,
-    fragmentShader: "varying float vK;void main(){gl_FragColor=vec4(.02,.022,.045,.56*vK);}",
+    fragmentShader: "varying float vK,vH;void main(){gl_FragColor=vec4(.02,.022,.045,.62*vK*mix(1.,.6,smoothstep(.1,1.8,vH)));}",
   });
   return [m, sh];
 }
@@ -218,17 +251,17 @@ function geo(d, extra) {
 }
 const uvs = (a, k) => Float32Array.from(a, (x) => x / k);
 
-export const lib = () => (lib.p ??= file("life.json").then((r) => r.json()).then(unpack));
+export const lib = () => (lib.p ??= file(small ? "life_s.json" : "life.json").then((r) => r.json()).then(unpack));
 export function shared() {
   const probes = tex(new Uint16Array(83 * 20 * 4), 83, 20, THREE.HalfFloatType);
   return { probes: { value: probes }, pn: { value: 83 }, power: { value: 1 }, sunc: { value: new THREE.Color(1, 1, 1) }, sund: { value: new THREE.Vector3(0.3, 1, 0.3) },
     segT: { value: Array.from({ length: 10 }, () => new THREE.Vector3(1, 1, 1)) }, segE: { value: [19, 49, 80, 120, 151, 181, 215, 245, 282, 999] } };
 }
 export async function person(L, name, S, scene, max, lods = [0, 1], shadow = true) {
-  const p = L.people[name], map = await picture(`life_${name}.webp`, { srgb: true, max: small ? 512 : 1024 });
+  const p = L.people[name], max_ = small ? 512 : 1024, [map, nmap] = await Promise.all([picture(`life_${name}.webp`, { srgb: true, max: max_ }), picture(`life_${name}_n.webp`, { max: max_ })]);
   p.tex ??= tex(p.bones, 66, L.rows, THREE.HalfFloatType);
   p.bones = null;
-  const mats = materials("person", { map: { value: map }, bones: { value: p.tex }, bs: { value: new THREE.Vector2(66, L.rows) } }, S, { two: true });
+  const mats = materials("person", { map: { value: map }, nmap: { value: nmap }, bones: { value: p.tex }, bs: { value: new THREE.Vector2(66, L.rows) } }, S, { two: true });
   return lods.map((l) => {
     const d = p.lod[l];
     return new Many(geo(d, (at) => { at("uv", uvs(d.uv, 2047), 2); at("bi", d.bi, 4); at("bw", d.bw, 4, true); at("ex", d.ex, 2); }), shadow ? mats : mats.slice(0, 1), max, scene);
@@ -273,7 +306,7 @@ export class Life {
     const kinds = small ? ["lungi", "panjabi2", "saree", "salwar", "seller"] : Object.keys(L.people);
     this.kinds = kinds;
     await Promise.all([
-      ...kinds.map((k) => person(L, k, this.S, g, n, small ? [1, 1] : [0, 1]).then((m) => (this.many[k] = m))),
+      ...kinds.map((k) => person(L, k, this.S, g, n, small ? [0, 0] : [0, 1]).then((m) => (this.many[k] = m))),
       ...["dog", "dogsit", "doglie", "cat", "cow", "coweat"].map((k) => animal(L, k, this.S, g, 6).then((m) => (this.many[k] = m))),
       animal(L, "crow", this.S, g, 40).then((m) => (this.many.crow = m)), animal(L, "pigeon", this.S, g, 24).then((m) => (this.many.pigeon = m)),
       vehicle(L, "rick", this.S, g, 4).then((m) => (this.many.rick = m)), vehicle(L, "cng", this.S, g, 3).then((m) => (this.many.cng = m)),
@@ -287,7 +320,7 @@ export class Life {
     const g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
     const b = (this.blob = new Many(g, [new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       vertexShader: `${PLACE}varying vec2 q;varying float k;void main(){q=uv*2.-1.;k=iC.w;vec3 p=put(position*vec3(iB.x,1.,iB.y),1.)+iA.xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      fragmentShader: "varying vec2 q;varying float k;void main(){float d=dot(q,q);if(d>1.)discard;float a=1.-d;gl_FragColor=vec4(.012,.01,.02,a*a*k);}" })], 120, this.group));
+      fragmentShader: "varying vec2 q;varying float k;void main(){float d=dot(q,q);if(d>1.)discard;float a=1.-d;gl_FragColor=vec4(.012,.01,.02,a*a*k);}" })], small ? 200 : 420, this.group));
     b.mesh[0].renderOrder = 1;
   }
   look(k, r) {
@@ -352,7 +385,17 @@ export class Life {
     const c = this.L.clips[clip], m = this.many[o.k];
     if (!m || !this.seen(x, z, d)) return;
     this.put(m[d < 13 ? 0 : 1], s, side, yaw, 0, c[0], ((fr % c[1]) + c[1]) % c[1], o, fade, y);
-    if (y == null) this.blob.add([x, this.ground(side) + 0.008, z, yaw], [0.62, 0.56, 0, 0], [0, 0, 0, 0.5 * fade], [0, 0, 0, 0]);
+    if (y == null) this.blob.add([x, this.ground(side) + 0.008, z, yaw], [0.66, 0.6, 0, 0], [0, 0, 0, 0.36 * fade], [0, 0, 0, 0]);
+    // and a small dark one under each foot, gone while it is in the air
+    if (y == null && d < 22) {
+      const F = this.L.people[o.k].feet, r = (c[0] + Math.round(((fr % c[1]) + c[1]) % c[1])) * 8, q = Math.cos(yaw), p = Math.sin(yaw), z0 = o.size ?? 1;
+      for (let i = r; i < r + 8; i += 4) {
+        const k = 1 - F[i + 1] / 0.13;
+        if (k <= 0) continue;
+        const a = (F[i] * q + F[i + 2] * p) * z0, b = (F[i + 2] * q - F[i] * p) * z0;
+        this.blob.add([x + a, this.ground(side) + 0.009, z + b, yaw + F[i + 3]], [0.2, 0.38, 0, 0], [0, 0, 0, 0.8 * Math.min(1, k) * fade], [0, 0, 0, 0]);
+      }
+    }
     return [x, z];
   }
   /* roughly inside the picture? a wide margin, so long shadows never pop */

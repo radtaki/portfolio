@@ -1,7 +1,7 @@
 """People, from the CC0 MakeHuman body (needs the MPFB extension and its asset pack)."""
 from lib import *
 import glob
-def person(name, skin="middleage_asian_male", clothes=("male_casualsuit04",), hair="short02", shoes=None, macro=None, tint=(.40, .255, .175)):
+def person(name, skin="middleage_asian_male", clothes=("male_casualsuit04",), hair="short02", shoes=None, macro=None, tint=(.40, .255, .175), face=(), raw=False):
     from bl_ext.user_default.mpfb.services.humanservice import HumanService as H
     from bl_ext.user_default.mpfb.services.locationservice import LocationService as L
     from bl_ext.user_default.mpfb.services.targetservice import TargetService as T
@@ -9,6 +9,7 @@ def person(name, skin="middleage_asian_male", clothes=("male_casualsuit04",), ha
     m.update(gender=1.0, age=.62, muscle=.62, weight=.32, height=.42, proportions=.6); m["race"] = dict(asian=.25, caucasian=.45, african=.30)
     if macro: m.update(macro)
     b = H.create_human(macro_detail_dict=m); b.name = name
+    for n, w in face: T.load_target(b, glob.glob(f"{L.get_mpfb_data('targets')}/*/{n}.target.gz")[0], weight=w)
     rig = H.add_builtin_rig(b, "game_engine")
     f = lambda kind, n: glob.glob(f"{D}/{kind}/**/{n}.mh*", recursive=True)
     H.set_character_skin([x for x in f("skins", skin) if x.endswith("mhmat")][0], b, skin_type="MAKESKIN")
@@ -25,7 +26,7 @@ def person(name, skin="middleage_asian_male", clothes=("male_casualsuit04",), ha
             nt = s_.material.node_tree; bs = [n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"]
             dark = "short" in o.name or "pony" in o.name or "bob" in o.name or "eyeb" in o.name or "eyel" in o.name
             for t in [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image and n.image.colorspace_settings.name == "sRGB"]:
-                if not (o is b or dark) or t.image.get("done"): continue
+                if raw or not (o is b or dark) or t.image.get("done"): continue
                 if max(t.image.size) > 1024: t.image.scale(1024, 1024)
                 a = np.empty(len(t.image.pixels), np.float32); t.image.pixels.foreach_get(a); a = a.reshape(-1, 4)
                 a[:, :3] = a[:, :3].mean(1, keepdims=True) * np.array([.16, .13, .12]) if dark else a[:, :3] * np.array([x ** .4545 for x in tint])

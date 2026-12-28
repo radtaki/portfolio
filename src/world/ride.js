@@ -256,7 +256,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     this.lens();
     if (!small && !this.noFx) {
       if (!this.fx) {
-        this.fx = new EffectComposer(this.r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true }));
+        this.fx = new EffectComposer(this.r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) }));
         this.fx.addPass((this.rp = new RenderPass(this.scene, this.cam)));
         this.fx.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.28, 0.6, 1)));
         // a single glint must not fog half the picture
@@ -342,7 +342,8 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     if (room) (this.r.toneMappingExposure = 1), this.bloom && ((this.bloom.threshold = 0.93), (this.bloom.strength = 0.1));
     if (this.fx && !this.noFx) {
       this.rp.scene = sc;
-      Object.entries({ t: this.still ? 0 : time, film: room ? 0 : 1, sharp: room ? 0.22 : 0.34, dim: room ? 0.16 : 0.3, toneMappingExposure: this.r.toneMappingExposure }).forEach(([k, v]) => (this.last_.uniforms[k].value = v));
+      Object.entries({ t: this.still ? 0 : time, film: room ? 0 : 1, sharp: room ? 0.22 : 0.34, dim: room ? 0.16 : 0.3, far: room ? 0 : Math.min(2.6, this.h * this.r.getPixelRatio() * 0.0019), toneMappingExposure: this.r.toneMappingExposure }).forEach(([k, v]) => (this.last_.uniforms[k].value = v));
+      this.last_.uniforms.nf.value.set(this.cam.near, this.cam.far);
       this.fx.render();
     } else this.r.render(sc, cam);
   }

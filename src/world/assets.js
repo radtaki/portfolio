@@ -9,13 +9,13 @@ export const small = Math.min(innerWidth, innerHeight) < 560;
 /* the private preview has a limit on the number of files, so there the small pictures come in two packs */
 const packs = {};
 const packed = async (f) => {
-  for (const n of ["tex-a.json", "tex-b.json"]) {
+  for (const n of small ? ["tex-sa.json", "tex-sb.json"] : ["tex-a.json", "tex-b.json"]) {
     const p = await (packs[n] ??= get(n).then((r) => r.json()).catch((e) => { delete packs[n]; throw e; }));
     if (p[f]) return new Response(Uint8Array.from(atob(p[f]), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/webp" } });
   }
 };
 const get = async (f) => {
-  if (import.meta.env.VITE_PREVIEW && f.startsWith("tex/")) return packed(f);
+  if (import.meta.env.VITE_PREVIEW && f.startsWith("tex") && f.includes("/")) return packed(f);
   // mobile data drops out now and then, so ask again before giving up
   for (let n = 0; ; n++) {
     try {
@@ -94,7 +94,25 @@ async function decode(j) {
       continue;
     }
     const F = { position: [Uint16Array, 4, 1, false], normal: [Int8Array, 4, 2, true], uv: [Float32Array, 2, p.us, false], uv1: [Uint16Array, 2, 1, true] };
-    p.attrs = p.a.map(([an, , c], i) => {
+    p.attrs = p.a.map(([an, ty, c], i) => {
+      if (ty === "half") return [an, read(p.off[i], p.k[i], p.n, 3, new Uint16Array(p.n * 4), 4, 2), 4, false];
+      if (ty === "tint") {
+        const t = read(p.off[i], p.k[i], p.n, 3, new Int16Array(p.n * 3), 3, 1), o = new Uint8Array(p.n * 4), k = (x) => (x < 0 ? 0 : x > 127 ? 254 : x * 2);
+        for (let v = 0; v < p.n; v++) { const g = t[v * 3] * 2; o[v * 4] = k(g + t[v * 3 + 1] * 4); o[v * 4 + 1] = k(g); o[v * 4 + 2] = k(g + t[v * 3 + 2] * 4); }
+        move.push(o.buffer);
+        return [an, o, 4, true];
+      }
+      if (ty === "oct") {
+        const t = read(p.off[i], p.k[i], p.n, 2, new Int8Array(p.n * 2), 2, 1), o = new Int8Array(p.n * 4);
+        for (let v = 0; v < p.n; v++) {
+          let x = t[v * 2] / 63, y = t[v * 2 + 1] / 63; const z = 1 - Math.abs(x) - Math.abs(y);
+          if (z < 0) { const q = x; x = (1 - Math.abs(y)) * (q >= 0 ? 1 : -1); y = (1 - Math.abs(q)) * (y >= 0 ? 1 : -1); }
+          const l = 127 / Math.hypot(x, y, z);
+          o[v * 4] = Math.round(x * l); o[v * 4 + 1] = Math.round(y * l); o[v * 4 + 2] = Math.round(z * l);
+        }
+        move.push(o.buffer);
+        return [an, o, 4, true];
+      }
       const [T, w, mul, norm] = F[an] ?? [Uint8Array, 4, 2, true];
       return [an, read(p.off[i], p.k[i], p.n, c, new T(p.n * w), w, mul), w, norm];
     });
@@ -187,16 +205,16 @@ function material(name, d, tl, opt) {
   if (name === "art_chalk_tri") m.emissive.setScalar(0.7);
   if (d.a) (m.transparent = true), (m.opacity = d.a), (m.depthWrite = false);
   const wait = [];
-  const cap = small ? 512 : 1024;
+  const cap = small ? 512 : 1024, at = (f) => `${small && !name.startsWith("art_") && tl.small.includes(f) ? "tex_s" : "tex"}/${f}`;
   const picture = (f, o) => (opt.used?.push(f), take(f, o));
   if (d.map && tl.tex[d.map])
-    wait.push(picture(`tex/${tl.tex[d.map]}`, { srgb: true, repeat: true, max: name.startsWith("art_") ? 1024 : cap }).then((t) => {
+    wait.push(picture(at(tl.tex[d.map]), { srgb: true, repeat: true, max: name.startsWith("art_") ? 1024 : cap }).then((t) => {
       m.map = t;
       if (d.e) m.emissiveMap = t;
       if (d.cut || name.startsWith("folk") || name.startsWith("puller")) m.alphaTest = 0.4;
     }));
-  if (d.nor && tl.tex[d.nor]) wait.push(picture(`tex/${tl.tex[d.nor]}`, { repeat: true, max: small ? 512 : 1024 }).then((t) => ((m.normalMap = t), m.normalScale.set(1, -1))));
-  if (tl.rm?.[d.rough]) wait.push(picture(`tex/${tl.rm[d.rough]}`, { repeat: true }).then((t) => ((m.roughnessMap = m.metalnessMap = t), (m.roughness = m.metalness = 1))));
+  if (d.nor && tl.tex[d.nor]) wait.push(picture(at(tl.tex[d.nor]), { repeat: true, max: small ? 512 : 1024 }).then((t) => ((m.normalMap = t), m.normalScale.set(1, -1))));
+  if (tl.rm?.[d.rough]) wait.push(picture(at(tl.rm[d.rough]), { repeat: true }).then((t) => ((m.roughnessMap = m.metalnessMap = t), (m.roughness = m.metalness = 1))));
   if (/^(field|cloth|art_cloth|velvet|leaf|awn)|gamcha|ribbon/.test(name)) m.side = THREE.DoubleSide;
   return Promise.all(wait).then(() => m);
 }

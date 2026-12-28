@@ -163,21 +163,21 @@ async function build(k, r, used) {
 async function seller(room, live, scene) {
   const L = await lib(), S = shared(), d = S.probes.value.image.data, half = THREE.DataUtils.toHalfFloat;
   // the light where he stands: warm from the bulb above, morning from the front
-  const sh = [[2.5, 2.0, 1.5], [0.7, 0.5, 0.3], [1.1, 0.95, 0.75], [0.25, 0.18, 0.1]];
+  const sh = [[2.4, 1.98, 1.55], [0.9, 0.66, 0.44], [0.75, 0.66, 0.54], [0.5, 0.42, 0.3]];
   for (let k = 0; k < 4; k++) for (let x = 0; x < 83; x++) for (let c = 0; c < 3; c++) d[(k * 83 + x) * 4 + c] = half(sh[k][c]);
   S.probes.value.needsUpdate = true;
-  const [m] = await person(L, "seller", S, scene, 1, [0], false), c = L.clips.tea;
+  const [m] = await person(L, "seller", S, scene, 1, [small ? 1 : 0], false), c = L.clips.tea;
   for (const o of m.mesh) { // the counter hides him from the waist down
     o.material.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace("varying vec2 vUv;", "varying vec2 vUv;varying float hY;").replace("vN=n;", "vN=n;hY=w.y;");
-      s.fragmentShader = s.fragmentShader.replace("varying vec2 vUv;", "varying vec2 vUv;varying float hY;").replace("void main(){", "void main(){if(hY<.955)discard;");
+      s.fragmentShader = s.fragmentShader.replace("varying vec2 vUv;", "varying vec2 vUv;varying float hY;").replace("void main(){", "void main(){if(hY<.2)discard;");
     };
     o.material.toneMapped = false;
   }
   room.seller = m;
   live.push((t) => {
     m.begin();
-    m.add([0.12, 0, -3.12, 0], [c[0], (t * c[2]) % c[1], 0, 1], [1, 1, 1, 1], [1, 1, 1, 1]);
+    m.add([0.12, 0, -3.12, 0], [c[0], (t * c[2]) % c[1], 0, 1], [0.92, 0.88, 0.8, 1], [1, 1, 1, 0.68]);
     m.end();
   });
 }
