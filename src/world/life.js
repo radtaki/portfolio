@@ -160,7 +160,7 @@ const KIND = {
     head: `uniform sampler2D bones;uniform vec2 bs;attribute vec4 bi,bw;attribute vec2 ex;
 mat4 bone(float i,float v){float x=i*3.;vec4 a=texture2D(bones,vec2((x+.5)/bs.x,v)),b=texture2D(bones,vec2((x+1.5)/bs.x,v)),c=texture2D(bones,vec2((x+2.5)/bs.x,v));return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}`,
     body: `float fv=(iB.x+iB.y+.5)/bs.y;mat4 k=bone(bi.x,fv)*bw.x+bone(bi.y,fv)*bw.y+bone(bi.z,fv)*bw.z+bone(bi.w,fv)*bw.w;p=(k*vec4(p,1.)).xyz;n=mat3(k)*n;`,
-    tint: "vTint=ex.x<.5?mix(vec3(1.),vec3(iD.w),.8)*1.28:ex.x<1.5?iC.rgb:ex.x<2.5?iD.rgb:ex.x<3.5?vec3(1.1,.34,.3):vec3(1.);vAo=max(ex.y/255.,.34);vM=0.;\n#ifdef SKIN\nvK=ex.x;float yc=cos(iA.w),ys=sin(iA.w);vT=mat3(yc,0.,-ys,0.,1.,0.,ys,0.,yc)*mat3(k);\n#endif\n",
+    tint: "vTint=ex.x<.5?mix(vec3(1.),vec3(iD.w),.8)*1.28:ex.x<1.5?iC.rgb:ex.x<2.5?iD.rgb:ex.x<3.5?vec3(1.1,.34,.3):ex.x>5.5?iC.rgb:vec3(1.);vAo=max(ex.y/255.,.34);vM=0.;\n#ifdef SKIN\nvK=ex.x>5.5?1.:ex.x;float yc=cos(iA.w),ys=sin(iA.w);vT=mat3(yc,0.,-ys,0.,1.,0.,ys,0.,yc)*mat3(k);\n#endif\n",
   },
   animal: {
     head: "uniform sampler2D vp,vn;uniform vec2 bs;",
@@ -184,6 +184,11 @@ function materials(kind, u, shared, opt = {}) {
 void main(){vec3 p=position,n=normal;vUv=uv;${K.body}${K.tint}vFade=iC.w;
 p=put(p,iB.w);n=normalize(put(n,1.));vec3 w=p+iA.xyz;vN=n;vV=cameraPosition-w;lightAt(iB.z,n,reflect(-normalize(vV),n));
 vec4 mvPosition=viewMatrix*vec4(w,1.);gl_Position=projectionMatrix*mvPosition;
+#ifdef SKIN
+if(ex.x>5.5){ // trousers stay behind the kurta worn over them
+  vec4 b=projectionMatrix*(mvPosition-vec4(0.,0.,.16*(1.-smoothstep(.45,.75,ex.y/255.)),0.));gl_Position.z=b.z/b.w*gl_Position.w;
+}
+#endif
 #include <fog_vertex>
 }`,
     fragmentShader: FRAG,
