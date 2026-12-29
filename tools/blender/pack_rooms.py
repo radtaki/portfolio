@@ -8,5 +8,6 @@ for k in sys.argv[1:]:
     i = Image.open(f"{W}/out/pano_{k}.png").convert("RGB"); i.save(f"{OUT}/pano_{k}.webp", quality=q, method=5); i.resize((4096, 2048), Image.LANCZOS).save(f"{OUT}/pano_{k}_s.webp", quality=qs, method=5)
     if k.endswith("_d"): continue
     shutil.copy(f"{W}/out/room_{k}.json", OUT)
-    for f in glob.glob(f"{W}/out/bd_{k}_*.png"): Image.open(f).convert("RGB").save(f"{OUT}/{os.path.basename(f)[:-3]}webp", quality=88, method=5)
+    for f in glob.glob(f"{W}/out/bd_{k}_*.png"):
+        if "_d_" not in f: Image.open(f).convert("RGB").save(f"{OUT}/{os.path.basename(f)[:-3]}webp", quality=88, method=5)
     print(k, [os.path.getsize(f) // 1024 for f in (f"{OUT}/pano_{k}.webp", f"{OUT}/pano_{k}_s.webp", f"{OUT}/room_{k}.json")], sum(os.path.getsize(f) for f in glob.glob(f"{OUT}/bd_{k}_*.webp")) // 1024)
