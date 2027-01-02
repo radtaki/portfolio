@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { drop, file, picture as take, small } from "./assets.js";
 import { lib, person, shared } from "./life.js";
+import { FINDS } from "../finds.js";
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
 /* shown exactly as photographed. b is the same room with the power gone */
@@ -141,6 +142,27 @@ async function build(k, r, used) {
       });
     }
   };
+  // somebody dropped their ticket on the way in
+  if (k === "cinema") {
+    const c = document.createElement("canvas"), x = c.getContext("2d");
+    c.width = 256; c.height = 120;
+    x.fillStyle = "#e9c77c"; x.fillRect(0, 0, 256, 120);
+    x.strokeStyle = "#9b2a2a"; x.lineWidth = 4; x.strokeRect(10, 10, 236, 100);
+    x.setLineDash([6, 6]); x.beginPath(); x.moveTo(196, 10); x.lineTo(196, 110); x.stroke();
+    x.fillStyle = "#9b2a2a"; x.textAlign = "center";
+    x.font = "44px Shrikhand, serif"; x.fillText("Taki", 104, 62);
+    x.font = "700 20px 'Hind Siliguri', sans-serif"; x.fillText("Admit one", 104, 92);
+    x.save(); x.translate(222, 60); x.rotate(-PI / 2); x.fillText("Row 8", 0, 7); x.restore();
+    x.globalCompositeOperation = "destination-out";
+    for (const px of [0, 256]) { x.beginPath(); x.arc(px, 60, 13, 0, 7); x.fill(); }
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const [u, v] = FINDS.cinema.at, a = (u - 0.5) * 2 * PI, b = (0.5 - v) * PI, d = new V3(Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.08).rotateX(-PI / 2).rotateY(2.5), new THREE.MeshBasicMaterial({ map, transparent: true, color: "#8f6a63", toneMapped: false, depthTest: false }));
+    m.position.copy(eye).addScaledVector(d, (eye.y / -d.y) * 0.95);
+    m.renderOrder = 1;
+    scene.add(m);
+  }
   if (k === "tea") {
     steam([0.86, 1.3, -2.62], 0.14, 9, 0.55); steam([-0.12, 0.6, -0.72], 0.05, 6, 0.26); steam([0.1, 0.6, -0.86], 0.05, 6, 0.26);
     await seller(out, live, scene).catch((e) => console.error(e));

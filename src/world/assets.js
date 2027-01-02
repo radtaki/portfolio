@@ -164,9 +164,32 @@ geometryClearcoatNormal=clearcoatNormal;
 #endif
 vec3 iblIrradiance=vec3(0.);vec3 irradiance=vec3(0.);vec3 radiance=vec3(0.);vec3 clearcoatRadiance=vec3(0.);`;
 
+/* water on the road: where the puddles are, how hard it rains, and the street seen upside down in it */
+export const wet = { mir: { value: null }, mat: { value: new THREE.Matrix4() }, on: { value: 0 }, rain: { value: 0 }, time: { value: 0 }, pud: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, 1e4, 1)) } };
+const WET = [
+  `varying vec3 vW;uniform sampler2D mir;uniform mat4 mat;uniform float on,rain,time;uniform vec3 pud[10];
+float h1(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
+// rings where drops land
+vec2 ring(vec2 p){vec2 o=vec2(0.);for(int k=0;k<2;k++){vec2 q=p*(3.+float(k)*1.7)+float(k)*7.3,c=floor(q);float b=h1(c+float(k)*19.),a=fract(time*1.3+b);vec2 d=fract(q)-.5-(vec2(h1(c+3.),h1(c+9.))-.5)*.4;float l=length(d);o+=d/(l+.01)*sin(clamp((l-a*.45)*40.,-3.14,3.14))*(1.-a)*step(l,.5);}return o;}`,
+  `{float s=-vW.z,w0=smoothstep(68.,88.,s)*(1.-.75*smoothstep(250.,285.,s)),n=vn(vW.xz*.5)*.55+vn(vW.xz*1.6+4.)*.3+vn(vW.xz*7.)*.15,pu=0.;
+for(int i=0;i<10;i++){vec2 d=(vW.xz-pud[i].xy)/pud[i].z;pu=max(pu,1.-smoothstep(.86,1.04,length(d)+(n-.5)*.9));}
+pu=max(pu,w0*smoothstep(.56,.64,n));
+float film=w0*(.45+.4*smoothstep(.3,.6,n)),w=max(film,pu);
+if(w>.01){vec3 V=normalize(cameraPosition-vW);vec2 b=(normal.xy-nonPerturbedNormal.xy)*mix(.11,0.,pu)+ring(vW.xz)*rain*pu*.006+(vec2(vn(vW.xz*3.+time*.5),vn(vW.xz*3.-time*.4))-.5)*.006*pu;
+ float F=clamp((.03+.97*pow(1.-clamp(V.y,0.,1.),4.))*mix(.8,1.1,pu),0.,.9);vec3 R;
+ if(on>.5){vec4 q=mat*vec4(vW,1.);vec2 u=q.xy/q.w;u.x+=b.x;u.y+=b.y;float L=mix(2.6,.2,pu);
+  // wet stone smears a light downwards
+  R=vec3(0.);for(int k=0;k<5;k++)R+=min(textureLod(mir,u+vec2(0.,(float(k)-2.)*mix(.03,.0012,pu)),L).rgb,vec3(7.));R*=.2;}
+ else R=getIBLRadiance(normalize(vViewPosition),normalize(nonPerturbedNormal+vec3(b*3.,0.)),mix(.3,.06,pu))*mix(.5,.45,pu);
+ outgoingLight=outgoingLight*mix(1.,.42,w)*(1.-F*w)+R*F*w;}}`,
+];
+
 /* ordinary three.js material, lit only by the stored light */
 function bakedPatch(m, { lm, k, u, n }) {
+  const road = m.name === "road";
   m.onBeforeCompile = (s) => {
+    if (road) Object.assign(s.uniforms, wet);
     Object.assign(s.uniforms, u, { kk: { value: new THREE.Vector2(k[0], k[1] ?? 0) } });
     if (lm) (s.uniforms.lmA = { value: lm[0] }), (s.uniforms.lmB = { value: lm[1] ?? lm[0] });
     const two = n > 1;
@@ -189,8 +212,12 @@ float lum=dot(lit,vec3(.3,.6,.1));
 radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*clamp(lum*3.,.06,1.);
 #endif`
       );
+    if (road) {
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <project_vertex>", "#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;");
+      s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", `#include <lights_physical_pars_fragment>\n${WET[0]}`).replace("#include <opaque_fragment>", `${WET[1]}\n#include <opaque_fragment>`);
+    }
   };
-  m.customProgramCacheKey = () => `baked${lm ? 1 : 0}${n}`;
+  m.customProgramCacheKey = () => `baked${lm ? 1 : 0}${n}${road ? "r" : ""}`;
   return m;
 }
 
@@ -261,23 +288,25 @@ async function build(name, { pmrem, lights }, used) {
   return { group, u, env, mats, info: j, free };
 }
 
-/* the rickshaw is lit live: its light comes from the spot of road it is on */
+/* lit live: the light comes from the spot of road the rickshaw is on */
+let lit;
+export function live(m) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.shc = { value: lit.sh };
+    s.uniforms.glow = lit.glow;
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 shc[9];uniform float glow;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance*=glow;")
+      .replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += max(vec3(0.),shGetIrradianceAt(inverseTransformDirection(geometryNormal,viewMatrix),shc));"));
+  };
+  m.customProgramCacheKey = () => "live";
+  return m;
+}
+/* the rickshaw */
 export async function loadRickshaw(sh, env, glow) {
   const [j, tl, pj, ao] = await Promise.all([unpack("rickshaw.json"), lists(), get("puller.json").then((r) => r.json()), picture("rick_ao.webp")]);
   ao.channel = 1;
-  const live = (m) => {
-    m.envMap = env;
-    m.onBeforeCompile = (s) => {
-      s.uniforms.shc = { value: sh };
-      s.uniforms.glow = glow;
-      s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform vec3 shc[9];uniform float glow;")
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance*=glow;")
-        .replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", "iblIrradiance += max(vec3(0.),shGetIrradianceAt(inverseTransformDirection(geometryNormal,viewMatrix),shc));"));
-    };
-    m.customProgramCacheKey = () => "live";
-    return m;
-  };
+  lit = { sh, glow };
   const root = new THREE.Group(), n = {};
   for (const d of j.nodes) {
     const g = (n[d.n] = new THREE.Group()), p = j.parts[d.n];

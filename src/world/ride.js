@@ -3,9 +3,10 @@ import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { loadScene, loadRickshaw, picture, lights, small, file } from "./assets.js";
+import { loadScene, loadRickshaw, picture, lights, small, file, wet } from "./assets.js";
 import { Life } from "./life.js";
 import { loadRoom } from "./room.js";
+import { Road, Mirror, WIDE, TIGHT } from "./road.js";
 import { TONE, lastPass } from "./look.js";
 
 /* metres along the road. These match tools/blender/street.py */
@@ -35,6 +36,8 @@ const DAY = [
 ];
 /* the doors: [which building side, metres along the wall, metres back from the pavement] */
 const DOOR = { home: [1, -1.7, 0, 1], cinema: [-1, 0, 0, 2], studio: [1, 2.2, 0, 4], iba: [-1, 0, 5.2, 5], tribhuj: [1, -2.4, 0, 6], events: [-1, 0, 0, 7], ads: [1, 2.6, 0, 8], bazaar: [-1, 0, 0, 9], tea: [1, 0, -0.6, 10] };
+/* she stands in the road until somebody rings */
+const COW = { s: 53, side: 0.75 };
 const PLACE = { home: 34, cinema: 64, studio: 104, iba: 136, tribhuj: 166, events: 196, ads: 230, bazaar: 262, tea: 300 };
 
 export function frame(s) {
@@ -72,8 +75,8 @@ class Spring {
 }
 
 export class Ride {
-  constructor(canvas, { still, onStop, onHover, onRoom, onFade }) {
-    Object.assign(this, { canvas, still, cb: { onStop, onHover, onRoom, onFade }, t: 0, u: 0, v: 0, last: -1, idle: 9, segs: [], rooms: {}, power: 1, room: null, trip: null, clean: [] });
+  constructor(canvas, { still, ...cb }) {
+    Object.assign(this, { canvas, still, cb, t: 0, u: 0, v: 0, off: 0, offv: 0, steer: 0, cow: { at: 0 }, last: -1, idle: 9, segs: [], rooms: {}, power: 1, room: null, trip: null, clean: [] });
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: "high-performance" }));
     this.maxPR = Math.min(devicePixelRatio || 1, small ? 1.6 : 2);
     r.setPixelRatio(this.maxPR);
@@ -119,6 +122,7 @@ export class Ride {
     this.body.add(rk.root);
     this.scene.add(this.body);
     this.makeFloor();
+    this.road = new Road(this, S, frame, lane);
     this.resize();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.canvas);
@@ -235,11 +239,12 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       this.clock = now;
       if (this.paused || document.hidden) return;
       // a slow device gets a lighter picture instead of a jerky one
-      if (ms < 250) this.avg = (this.avg ?? 14) * 0.96 + ms * 0.04;
+      if (ms < 2000) this.avg = (this.avg ?? 14) * 0.96 + Math.min(ms, 120) * 0.04;
       if (this.avg > 24 && now - (this.cut ?? 0) > 1500) {
         this.cut = now;
         this.avg = 16;
-        if (this.fx && !this.noFx) this.noFx = true;
+        if (this.mirror && !this.noMirror) (this.noMirror = true), (wet.on.value = 0);
+        else if (this.fx && !this.noFx) this.noFx = true;
         else if (this.r.getPixelRatio() > 0.75) this.r.setPixelRatio(Math.max(0.7, this.r.getPixelRatio() * 0.8));
         this.resize();
       }
@@ -265,6 +270,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
         hp.needsUpdate = true;
         this.fx.addPass((this.last_ = lastPass()));
       }
+      if (!this.noMirror) (this.mirror ??= new Mirror()).size(w * this.r.getPixelRatio(), h * this.r.getPixelRatio());
       this.fx.setPixelRatio(this.r.getPixelRatio());
       this.fx.setSize(w, h);
       this.last_.uniforms.px.value.set(1, 1).divide(this.r.getDrawingBufferSize(new THREE.Vector2()));
@@ -303,8 +309,9 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
   aim(u, eye, look) {
     const i = Math.min(LAST, Math.round(u)), a = Math.abs(u - i), w = 1 - sm(clamp((a - 0.04) / 0.34)), s = this.s(u), c = CAM[i], n = this.narrow ?? 0;
     const p = (k, j) => lerp(RIDE[k][j], c[k][j], w), far = 1 + n * 0.28;
-    at(s - p("c", 0) * far, clamp(p("c", 1), -2.7, 2.7), p("c", 2), eye);
-    at(s + p("l", 0), p("l", 1), p("l", 2), look);
+    // it follows him across the road, but not all the way
+    at(s - p("c", 0) * far, clamp(p("c", 1) + this.off * 0.35, -2.7, 2.7), p("c", 2), eye);
+    at(s + p("l", 0), p("l", 1) + this.off * 0.45, p("l", 2), look);
   }
   pose(dt, time, snap) {
     this.aim(this.u, this.g1, this.g2);
@@ -340,6 +347,15 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     const sc = room ? room.scene : this.scene;
     this.r.toneMapping = room ? THREE.NoToneMapping : TONE;
     if (room) (this.r.toneMappingExposure = 1), this.bloom && ((this.bloom.threshold = 0.93), (this.bloom.strength = 0.1));
+    // the street is drawn a second time, upside down, only while there is water close enough to see it in, and then every other frame
+    const at = this.s(this.u), water = (at > 30 && at < 290) || this.road?.puddles.some((p) => p.s > at - 5 && p.s < at + 30), due = (this.mirOdd = !this.mirOdd) || Math.abs(at - (this.mirAt ?? -99)) > 1;
+    if (this.mirror && !this.noMirror) wet.on.value = water ? 1 : 0;
+    if (this.mirror && !this.noMirror && !room && !this.trip?.done && water && due) {
+      this.mirAt = at;
+      const hide = [this.road.drops];
+      for (const q of this.segs) if (q?.ok?.group.visible) hide.push(...(q.ok.roads ??= q.ok.mats.filter((m) => m.name === "road")));
+      this.mirror.render(this.r, sc, cam, hide.filter((x) => x.visible));
+    }
     if (this.fx && !this.noFx) {
       this.rp.scene = sc;
       Object.entries({ t: this.still ? 0 : time, film: room ? 0 : 1, sharp: room ? 0.22 : 0.34, dim: room ? 0.16 : 0.3, far: room ? 0 : Math.min(2.6, this.h * this.r.getPixelRatio() * 0.0019), toneMappingExposure: this.r.toneMappingExposure }).forEach(([k, v]) => (this.last_.uniforms[k].value = v));
@@ -356,7 +372,15 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     if (this.still) (this.u = this.t), (this.v = 0);
     else {
       // a loaded rickshaw: it takes a few pedal strokes to get going, and brakes in time for the stop
-      const D = this.s(this.t) - this.s(this.u), way = D === 0 || this.ready(this.u + Math.sign(D) * 0.4), far = Math.abs(D);
+      let D = this.s(this.t) - this.s(this.u);
+      const c = this.cow, gap = COW.s - 3.6 - this.s(this.u);
+      if (!c.at && gap < -1) c.at = 99; // came from the other side, or faded past her
+      if (!c.at && this.life?.on && D > gap && gap > -1) {
+        D = Math.max(0, gap);
+        if (gap < 0.5 && !c.met) (c.met = time), this.cb.onCow?.(true);
+      }
+      if (!c.at && c.met && time - c.met > 7) this.shoo(time); // she moves on by herself in the end
+      const way = D === 0 || this.ready(this.u + Math.sign(D) * 0.4), far = Math.abs(D);
       const top = 7.5 + 5 * clamp((far - 14) / 40), want = way ? Math.sign(D) * Math.min(top, Math.sqrt(2 * 2.7 * far) * 0.94, far * 1.9) : 0;
       const push = 3.3 * (1 + 0.4 * Math.sin((this.ped ?? 0) * 2)), brake = 5.2;
       const up = Math.abs(want) > Math.abs(this.v ?? 0) && want * (this.v ?? 0) >= 0;
@@ -366,7 +390,7 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       this.v += this.force * dt;
       const i = Math.min(LAST - 1, Math.floor(this.u));
       this.u = clamp(this.u + (this.v * dt) / (S[i + 1] - S[i]), 0, LAST);
-      if (far < 0.004 && Math.abs(this.v) < 0.02) (this.u = this.t), (this.v = this.force = 0);
+      if (far < 0.004 && Math.abs(this.v) < 0.02) (D === this.s(this.t) - this.s(this.u) || Math.abs(this.t - this.u) < 1e-3) && (this.u = this.t), (this.v = this.force = 0);
     }
     const acc = clamp((this.v - v0) / Math.max(dt, 0.004), -6, 6);
     const u = this.u, s = this.s(u), ds = s - (this.ps ?? s), i = Math.round(u);
@@ -379,11 +403,20 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       this.tidy();
       for (const k in DOOR) if (Math.abs(DOOR[k][3] - i) < (k === "studio" ? 1.1 : 0.6)) this.want(k).catch((e) => (console.error(e), delete this.rooms[k]));
     }
+    // steering: free in the middle of a ride, and straight again in time for the stop
+    const L = lane(s), free = this.still ? 0 : clamp(Math.abs(this.v) / 3) * clamp((Math.abs(this.s(this.t) - s) - 1) / 5), to = clamp(this.steer, -1, 1) * free, lim = -L * to > 0 ? lerp(TIGHT, WIDE, clamp(Math.abs(L))) : TIGHT;
+    this.out = -L;
+    this.reach = lerp(TIGHT, WIDE, clamp(Math.abs(L)));
+    const w = 5.6, h1 = Math.min(dt, 0.033);
+    this.offv += (w * w * (to * lim - this.off) - 2 * w * this.offv) * h1;
+    this.off += this.offv * h1;
+    if (this.still) this.off = this.offv = 0;
+    const lean = Math.atan2(this.offv, Math.max(2.5, Math.abs(this.v))) * Math.sign(this.v || 1);
     this.pose(dt, time, this.still);
     // rickshaw
     const f = frame(s), ahead = frame(s + 3), rk = this.rk, turn = ds / 0.355;
-    this.body.position.set(f.x, 0, f.z);
-    this.body.rotation.y = f.h;
+    this.body.position.set(f.x + f.rx * this.off, 0, f.z + f.rz * this.off);
+    this.body.rotation.y = f.h - lean * 0.8;
     // the body rides on its springs: it leans back when he pushes off, dips when he brakes, and feels the road
     if (!this.still) {
       const v = Math.abs(this.v), n = (x) => Math.sin(x * 1.93) * 0.5 + Math.sin(x * 4.71 + 1.3) * 0.3 + Math.sin(x * 11.3 + 0.4) * 0.2, k = clamp(v / 6), hole = Math.max(0, Math.sin(s * 0.41 + 2) - 0.985) * 1.4;
@@ -392,13 +425,13 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
       this.ac = (this.ac ?? 0) + (acc - (this.ac ?? 0)) * Math.min(1, dt * 9);
       go("y", 17, (n(s) * 0.007 - hole * 0.5) * k, 0.22);
       go("p", 11, this.ac * 0.0042 + n(s + 40) * 0.0036 * k, 0.24);
-      go("r", 9, n(s * 0.8 + 90) * 0.008 * k + Math.sin(this.ped ?? 0) * 0.0085 * clamp(v / 2) * (this.drive ?? 0) - (ahead.h - f.h) * v * 0.022, 0.26);
+      go("r", 9, n(s * 0.8 + 90) * 0.008 * k + Math.sin(this.ped ?? 0) * 0.0085 * clamp(v / 2) * (this.drive ?? 0) - (ahead.h - f.h) * v * 0.022 + lean * 0.05, 0.26);
     }
     const B = this.bd ?? { y: 0, p: 0, r: 0 };
     rk.root.position.y = 0.052 + B.y;
     rk.root.rotation.set(B.p, 0, B.r);
     for (const w of ["wheel_L", "wheel_R", "wheel_F"]) rk.n[w].rotation.x -= turn;
-    const steer = clamp((ahead.h - f.h) * 2.2 + (this.still ? 0 : Math.sin((this.ped ?? 0) + 0.6) * 0.022 * clamp(Math.abs(this.v) / 2) * (1.25 - clamp(Math.abs(this.v) / 8))), -0.4, 0.4);
+    const steer = clamp((ahead.h - f.h) * 2.2 - lean * 0.9 + (this.still ? 0 : Math.sin((this.ped ?? 0) + 0.6) * 0.022 * clamp(Math.abs(this.v) / 2) * (1.25 - clamp(Math.abs(this.v) / 8))), -0.4, 0.4);
     rk.n.steer.rotation.y += (steer - rk.n.steer.rotation.y) * Math.min(1, dt * 4);
     // he pedals while speeding up and cruising, and lets it roll when he wants to stop
     const drive = !this.still && acc < -0.9 ? 0 : 1;
@@ -413,7 +446,35 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
     rk.n.tassels.rotation.x = this.still ? 0 : this.sw * 0.8 + Math.sin(time * 2.1) * 0.03 + Math.sin(time * 7 + s) * 0.03 * clamp(Math.abs(this.v) / 5);
     rk.n.lamp.rotation.x = this.still ? 0 : this.sw;
     this.light(u, s, dt, time);
+    this.herd(dt, time);
     this.life?.step(dt, s, this.v, this.cam, this.power, this.day);
+    this.road.step(dt, s, this.off, this.v, time, this.body.position);
+  }
+  /* ---- the cow in the road ---- */
+  herd(dt, time) {
+    const c = this.cow, out = -lane(COW.s);
+    if (!this.life) return;
+    if (c.at && c.at < 90) c.gone = (c.gone ?? 0) + dt * 1.25 * sm(clamp((time - c.at) * 1.5));
+    const far = 2.7; // onto the edge of the road, where she starts to eat
+    this.life.cow = this.still ? null : { s: COW.s, side: out * (c.at > 90 ? far : Math.min(far, COW.side + (c.gone ?? 0))), out, walk: c.at && c.at < 90 && COW.side + (c.gone ?? 0) < far };
+  }
+  shoo(time = this.time) {
+    const c = this.cow, gap = COW.s - this.s(this.u);
+    if (c.at || gap > 16 || gap < 0) return;
+    c.at = time;
+    this.cb.onCow?.(false);
+  }
+  /* somebody rang */
+  rang() {
+    if (this.room || this.trip) return;
+    this.life?.startle(this.s(this.u));
+    this.shoo();
+  }
+  /* back to the start, with the flowers out on the road again */
+  again() {
+    this.road.reset();
+    this.cow = { at: 0 };
+    this.go(0);
   }
   light(u, s, dt, time) {
     // load-shedding: the power goes at stop 3 and comes back on the way to the studio
@@ -661,6 +722,20 @@ c=mix(c,fog,1.-smoothstep(-.02,.16,d.y));gl_FragColor=vec4(c,1.);
   /* the lamps hang under things, so they never cover the words */
   lampAt(r, k, p) {
     return r.edge[k] ? this.g1.copy(r.edge[k]).setY(r.edge[k].y - 0.09) : this.g1.fromArray(p);
+  }
+  /* where a thing in the room's picture is on the page: x and y run from 0 to 1 across the picture */
+  spot([x, y]) {
+    const a = (x - 0.5) * Math.PI * 2, b = (0.5 - y) * Math.PI;
+    return this.screen(this.g1.set(Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)).multiplyScalar(3).add(this.rooms[this.room].eye));
+  }
+  /* turn towards it */
+  face([x, y]) {
+    const a = (x - 0.5) * Math.PI * 2;
+    this.view = "in";
+    this.gyaw += Math.atan2(Math.sin(a - this.gyaw), Math.cos(a - this.gyaw));
+    this.gpitch = (0.5 - y) * Math.PI;
+    this.home = [this.gyaw, this.gpitch];
+    this.fling = [0, 0];
   }
   marks() {
     const r = this.room && this.rooms[this.room];

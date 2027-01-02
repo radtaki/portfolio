@@ -12,6 +12,8 @@ Deploys to GitHub Pages on every push to `main` (Settings → Pages → Source: 
 - `src/world/assets.js`: loads the street and gives it its materials.
 - `src/world/room.js`: the rooms you can turn all the way round in.
 - `src/world/life.js`: the people, animals and traffic.
+- `src/world/road.js`: the game on the road (marigolds, puddles) and the reflections in the wet street.
+- `src/finds.js`: the thing to find in each room, and the names at the end. `src/finds.webp` holds their pictures, in the same order.
 - `src/world/look.js`: contrast, sharpness and grain of the final picture.
 - `public/world/`: the finished 3D files. Made by the scripts below, not by hand.
 - `src/Plain.jsx`: the text-only version, also shown when 3D isn't available.

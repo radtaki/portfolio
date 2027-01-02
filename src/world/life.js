@@ -491,6 +491,14 @@ export class Life {
       const big = p.k.startsWith("cow");
       this.blob.add([x, y + 0.006, z, yaw], big ? [1.0, 2.2, 0, 0] : p.k === "doglie" ? [0.9, 0.7, 0, 0] : [0.42, p.k === "dogsit" ? 0.6 : 0.85, 0, 0], [0, 0, 0, 0.5 * fade], [0, 0, 0, 0]);
     }
+    /* and the one who won't move */
+    if (this.cow && this.cow.s > S0 - back && this.cow.s < S0 + far) {
+      const c = this.cow, k = c.walk ? "cow" : "coweat", a = L.animals[k], f = this.frame(c.s), x = f.x + f.rx * c.side, z = f.z + f.rz * c.side, y = this.ground(c.side), d = Math.hypot(x - this.eye.x, z - this.eye.z), yaw = f.h + (c.out * Math.PI) / 2, fade = Math.min(edge(c.s), sm((d - 0.6) / 0.7));
+      if (fade > 0.02 && this.seen(x, z, d)) {
+        this.many[k].add([x, y, z, yaw], [0, (t * a.fps) % a.f, c.s, 1], [1.1, 1.0, 0.92, fade], [1, 1, 1, 1]);
+        this.blob.add([x, y + 0.006, z, yaw], [1.0, 2.2, 0, 0], [0, 0, 0, 0.55 * fade], [0, 0, 0, 0]);
+      }
+    }
     /* birds hop about, and scatter when the rickshaw comes */
     for (const b of this.birds) {
       if (b.s < S0 - 12 || b.s > S0 + 60) { b.up = 0; b.gone = 0; continue; }
@@ -516,6 +524,10 @@ export class Life {
     }
     for (const k in this.many) [].concat(this.many[k]).forEach((m) => m.end());
     this.blob.end();
+  }
+  /* the bell: every bird nearby takes off */
+  startle(S0) {
+    for (const b of this.birds ?? []) if (!b.gone && b.s > S0 - 6 && b.s < S0 + 26) b.gone = 0.001;
   }
   /* somebody sitting on something that moves */
   rider(k, look, x, z, yaw, fwd, sd, clip, fr, s, fade, y, d) {
